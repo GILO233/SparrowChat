@@ -1,0 +1,127 @@
+using System;
+using System.IO;
+using System.Security.Cryptography;
+using System.Runtime.Serialization.Json;
+
+public sealed class Options {
+    public string Url="https://api.openai.com/v1",Key="",Chat="gpt-4.1-mini",Speech="gpt-4o-mini-transcribe",Target="英语";
+    public int OscPort=Chatbox.DefaultPort;
+    public bool Cloud,Typing=true,ShareInput;
+    public string VoiceUrl="https://api.openai.com/v1",VoiceKey="";
+    public decimal Temperature=0.3m;
+    internal const int HoneycombLayout=0;
+    public int Layout=HoneycombLayout,Version=4,ChineseEngine;
+    public bool Vision,CopyPhrase;
+    public string[] Phrases=new string[8];
+    public string VisionModel="",VisionUrl="https://api.openai.com/v1",VisionKey="";
+    public Options ForVision(){
+        var copy=(Options)MemberwiseClone();
+        copy.Url=VisionUrl;copy.Key=VisionKey;copy.Chat=VisionModel;
+        return copy;
+    }
+    public string ScanLanguage="en-US",ScanTarget="简体中文";
+    public int[] Buttons=PadMap.Default();
+    public Options ForTarget(string language){
+        var copy=(Options)MemberwiseClone();copy.Target=language;return copy;
+    }
+    public bool ThirdParty;
+    public int VoiceKeyCode,VoiceTriggerMode=(int)VoiceTrigger.Toggle,VoiceIdleSeconds=10;
+    internal static VoiceTrigger VoiceMode(bool third,int raw)=>raw==(int)VoiceTrigger.Hold?VoiceTrigger.Hold:
+        third && raw==(int)VoiceTrigger.Automatic?VoiceTrigger.Automatic:VoiceTrigger.Toggle;
+    public const int MaxVoiceIdle=300;
+    public const decimal DefaultVoiceEndWait=1.5m,MinVoiceEndWait=.5m;
+    public decimal VoiceEndWaitSeconds=DefaultVoiceEndWait;
+    internal float VoiceWait=>(float)(VoiceEndWaitSeconds>=MinVoiceEndWait && VoiceEndWaitSeconds<=MaxVoiceIdle?
+        VoiceEndWaitSeconds:DefaultVoiceEndWait);
+    public const string Zhipu="https://open.bigmodel.cn/api/paas/v4";
+    public Uri Endpoint(bool voice){
+        string raw=(voice?VoiceUrl:Url).Trim().TrimEnd('/');
+        if(!Uri.TryCreate(raw,UriKind.Absolute,out var u) || u.Scheme!="https" && !(u.Scheme=="http" && u.IsLoopback)
+            || u.UserInfo!="" || u.Query!="" || u.Fragment!="")throw new ArgumentException();
+        string path=u.AbsolutePath.TrimEnd('/');
+        if(path=="" && u.Host=="open.bigmodel.cn")path="/api/paas/v4";
+        if(path=="" && u.Host=="api.openai.com")path="/v1";
+        foreach(string suffix in new[]{"/chat/completions","/audio/transcriptions"})
+            if(path.EndsWith(suffix,StringComparison.OrdinalIgnoreCase))path=path.Substring(0,path.Length-suffix.Length);
+        return new Uri(u.GetLeftPart(UriPartial.Authority)+path+(voice?"/audio/transcriptions":"/chat/completions"));
+    }
+    public Options Upgrade(){
+        if(VisionUrl==null && VisionKey==null && Vision){
+            VisionUrl=Url;VisionKey=Key;
+            if(string.IsNullOrWhiteSpace(VisionModel))VisionModel=Chat;
+        }
+        VisionUrl=VisionUrl??"https://api.openai.com/v1";VisionKey=VisionKey??"";VisionModel=VisionModel??"";
+        if(Phrases==null || Phrases.Length!=8)Array.Resize(ref Phrases,8);
+        if(OscPort<1 || OscPort>65535)OscPort=Chatbox.DefaultPort;
+        if(ChineseEngine<0 || ChineseEngine>2)ChineseEngine=0;
+        if(Layout!=2 && Layout!=3)Layout=HoneycombLayout;
+        if(string.IsNullOrWhiteSpace(ScanLanguage))ScanLanguage="en-US";
+        if(string.IsNullOrWhiteSpace(ScanTarget))ScanTarget="简体中文";
+        if(Version<2){
+            VoiceUrl=Url;VoiceKey=Cloud?Key:"";Temperature=.3m;Version=2;
+        }
+        if(Version<3 && !ThirdParty)VoiceTriggerMode=(int)VoiceTrigger.Toggle;
+        VoiceTriggerMode=(int)VoiceMode(ThirdParty,VoiceTriggerMode);
+        if(VoiceIdleSeconds<1 || VoiceIdleSeconds>MaxVoiceIdle)VoiceIdleSeconds=10;
+        if(VoiceEndWaitSeconds<MinVoiceEndWait || VoiceEndWaitSeconds>MaxVoiceIdle)VoiceEndWaitSeconds=DefaultVoiceEndWait;
+        Version=Math.Max(Version,4);
+        Buttons=PadMap.Upgrade(Buttons);
+        if(ThirdParty)Cloud=false;
+        return this;
+    }
+    static string FileName=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"VRPinyinLite","options.json");
+    public static byte[] Encode(Options o){
+        using(var b=new MemoryStream()){
+            new DataContractJsonSerializer(typeof(Options)).WriteObject(b,o);
+            return b.ToArray();
+        }
+    }
+    public static Options Decode(byte[] data){
+        using(var b=new MemoryStream(data))
+            return (Options)new DataContractJsonSerializer(typeof(Options)).ReadObject(b);
+    }
+    public static Options Load()=>Load(FileName,out _);
+    public static Options Startup(out string warning)=>Load(FileName,out warning);
+    internal static Options Load(string path,out string warning){
+        warning=null;
+        try{return ReadProfile(path);}
+        catch(Exception ex) when(ex is IOException || ex is UnauthorizedAccessException ||
+            ex is System.Security.SecurityException || ex is CryptographicException){
+            warning="设置无法读取，已临时使用默认值，原文件未改动。";
+        }catch(Exception ex) when(ex is System.Runtime.Serialization.SerializationException ||
+            ex is System.Xml.XmlException || ex is InvalidDataException || ex is ArgumentException ||
+            ex is FormatException || ex is OverflowException){
+            warning="配置损坏，已使用默认设置。";
+            if(File.Exists(path)){
+                try{
+                    var temp=path+".reset-"+Guid.NewGuid().ToString("N");
+                    try{
+                        File.WriteAllBytes(temp,Encode(new Options()));
+                        File.Replace(temp,path,path+".invalid-"+Guid.NewGuid().ToString("N"));
+                    }finally{if(File.Exists(temp))File.Delete(temp);}
+                    warning="配置损坏，已备份原文件并恢复默认设置。";
+                }catch(IOException){}catch(UnauthorizedAccessException){}
+            }
+        }
+        return new Options();
+    }
+    static Options ReadProfile(string path){
+        if(File.Exists(path)){
+            var value=Decode(File.ReadAllBytes(path));
+            if(value==null || value.Version<1 && value.Url==null && value.Buttons==null)throw new InvalidDataException();
+            return value.Upgrade();
+        }
+        string legacy=Path.ChangeExtension(path,"bin");
+        if(!File.Exists(legacy))return new Options();
+        var o=Decode(ProtectedData.Unprotect(File.ReadAllBytes(legacy),null,DataProtectionScope.CurrentUser)).Upgrade();
+        if(path==FileName)try{o.Save();}catch(IOException){}catch(UnauthorizedAccessException){}
+        return o;
+    }
+    public void Save(){
+        var data=Encode(this);
+        Directory.CreateDirectory(Path.GetDirectoryName(FileName));
+        var t=FileName+".tmp";
+        File.WriteAllBytes(t,data);
+        if(File.Exists(FileName))File.Replace(t,FileName,null);else File.Move(t,FileName);
+    }
+}

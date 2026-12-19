@@ -1,0 +1,515 @@
+using System;
+using System.Net.Http;
+using System.IO;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Linq;
+using System.Windows.Forms;
+
+sealed partial class App {
+    sealed class MockApi:HttpMessageHandler {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage msg,CancellationToken token){
+            var body=await msg.Content.ReadAsStringAsync().ConfigureAwait(false);
+            bool glm=msg.RequestUri.Host=="open.bigmodel.cn";
+            string root=glm?"/api/paas/v4":"/v1";
+            bool audio=msg.RequestUri.AbsolutePath==root+"/audio/transcriptions";
+            if(body.Contains("image_url")){
+                if(msg.RequestUri.Host!="vision.example.org" || msg.Headers.Authorization.Parameter!="vision-key" || !body.Contains("vision-fixture") || !body.Contains("简体中文") || body.Contains("null") || !body.Contains("base64,"))
+                    throw new Exception("Vision request");
+                string encoded=body.Split(new[]{"base64,"},StringSplitOptions.None)[1].Split('"')[0].Replace("\\/","/");
+                using(var ms=new System.IO.MemoryStream(Convert.FromBase64String(encoded)))
+                using(var pic=new System.Drawing.Bitmap(ms)){
+                    if(pic.Width>=1280 || pic.Height>=400)throw new Exception("Uncropped picture");
+                }
+                return new HttpResponseMessage{Content=new StringContent("{\"choices\":[{\"message\":{\"content\":\"视觉译文\"}}]}")};
+            }
+            if(body.Contains("untrusted OCR text")){
+                if(!body.Contains("HELLO") || body.Contains("OUTSIDE") || !body.Contains("简体中文") ||
+                   msg.Content.Headers.ContentType.MediaType!="application/json" || !body.Contains("character confusions"))
+                    throw new Exception("OCR request");
+                return new HttpResponseMessage{Content=new StringContent("{\"choices\":[{\"message\":{\"content\":\"你好，世界！\"}}]}")};
+            }
+            if(glm && !(audio?body.Contains("glm-asr-2512") && body.Contains("false"):
+                body.Contains("glm-4-flash") && body.Contains("0.3")))throw new Exception("GLM payload");
+            if(msg.Headers.Authorization.ToString()!=(audio?"Bearer voice-test":"Bearer example") || msg.Method!=HttpMethod.Post ||
+               (audio?!body.Contains("voice.wav") || !body.Contains("RIFF") || !glm && !body.Contains("gpt-4o-mini-transcribe"):
+                msg.RequestUri.AbsolutePath!=root+"/chat/completions" || !body.Contains("你好") || !body.Contains("英语")))
+                throw new Exception("Request format");
+            return new HttpResponseMessage{Content=new StringContent(audio?"{\"text\":\"世界\"}":"{\"choices\":[{\"message\":{\"content\":\"Hello\"}}]}")};
+        }
+    }
+    void VerifyVoiceShortcut(){
+        int before=layout;
+        OnKeyDown(new KeyEventArgs(Keys.F2));
+        if(before!=layout)throw new Exception("F2 changed layout");
+        var chord=Keys.Shift|Keys.A;
+        if(!VoiceShortcut.Valid(chord) || !VoiceShortcut.Valid(Keys.F2) ||
+            VoiceShortcut.Valid(Keys.Alt|Keys.F4) || VoiceShortcut.Valid(Keys.None))
+            throw new Exception("Shortcut validation");
+        var events=new System.Collections.Generic.List<int>();
+        int Send(int[] keys){events.AddRange(keys);return keys.Length;}
+        foreach(VoiceTrigger mode in new[]{VoiceTrigger.Hold,VoiceTrigger.Toggle}){
+            events.Clear();
+            var session=new VoiceShortcut(chord,mode,Send);
+            if(!session.Start() || session.Start())throw new Exception("Shortcut start");
+            if(events.Count!=(mode==VoiceTrigger.Hold?2:4))throw new Exception("Shortcut down");
+            if(!session.Stop(true) || !session.Stop(true))throw new Exception("Shortcut end");
+            var expected="16,65,-65,-16";
+            if(mode==VoiceTrigger.Toggle)expected+=","+expected;
+            if(string.Join(",",events)!=expected)throw new Exception("Shortcut key order");
+        }
+        events.Clear();
+        var toggle=new VoiceShortcut(Keys.F2,VoiceTrigger.Toggle,Send);
+        if(!toggle.Start() || toggle.Stop(false) || string.Join(",",events)!="113,-113")
+            throw new Exception("Shortcut focus loss");
+        events.Clear();
+        var partial=new VoiceShortcut(chord,VoiceTrigger.Toggle,keys=>{
+            if(events.Count==0){events.Add(keys[0]);return 1;}
+            return Send(keys);
+        });
+        if(partial.Start() || string.Join(",",events)!="16,-16")throw new Exception("Partial shortcut cleanup");
+        events.Clear();
+        doc.Clear();doc.Literal("前");doc.Literal("后");doc.Position(1);BeginVoice();
+        systemInput=new TextBox();
+        externalVoice=new VoiceShortcut(chord,VoiceTrigger.Hold,Send);
+        externalVoice.Start();UpdateVoice("测试");StopFeatures();StopFeatures();
+        if(doc.Text!="前后" || doc.Cursor!=1 || string.Join(",",events)!="16,65,-65,-16")
+            throw new Exception("Hold cancellation");
+        if(VoiceShortcut.AutoDone(VoiceTrigger.Automatic,10,5) || VoiceShortcut.AutoDone(VoiceTrigger.Toggle,2,3)
+            || VoiceShortcut.AutoDone(VoiceTrigger.Automatic,3,2) || !VoiceShortcut.AutoDone(VoiceTrigger.Automatic,3,3)
+            || VoiceShortcut.Settled(false,3,3) || VoiceShortcut.Settled(true,2,.1f)
+            || !VoiceShortcut.Settled(true,2,.8f) || !VoiceShortcut.Settled(false,4,5))
+            throw new Exception("Voice final text window");
+        doc.Clear();
+        Log("F2 unbound, Shift+A, hold, toggle, auto finish, partial input and cancel passed (simulated)");
+    }
+    sealed class SilentCapture:IVoiceCapture {
+        public void Read(System.Collections.Generic.Queue<byte[]> queue,bool finish){}
+        public bool SilentFor(float seconds)=>false;
+        public void Dispose(){}
+    }
+    void VerifyVoiceAltSafety(){
+        var baseWindow=new ForegroundStamp(new IntPtr(10),20,30,100);
+        var receiverWindow=new IntPtr(11);
+        var moved=new ForegroundStamp(new IntPtr(12),21,31,100);
+        var reused=new ForegroundStamp(baseWindow.Window,77,30,100);
+        var desktopInput=new ForegroundStamp(baseWindow.Window,20,30,101);
+        var receiverFront=new ForegroundStamp(receiverWindow,20,30,100);
+        void Run(string label,bool begin,ForegroundStamp first,ForegroundStamp current,bool safe,int tapResult,
+                 bool movedAfterTap,int expectedRequests,string expectedKeys,bool tryBeforeGrace=false){
+            VoiceAltFallback fallback=default;
+            if(begin)fallback.Begin(first);
+            var sent=new System.Collections.Generic.List<int>();
+            int requests=0;
+            ForegroundStamp Read()=>current;
+            int Send(int[] keys){
+                sent.AddRange(keys);
+                if(keys.Length==2 && movedAfterTap)current=moved;
+                return keys.Length==2?tapResult:keys.Length;
+            }
+            if(tryBeforeGrace){
+                fallback.Poll(.1f,receiverWindow,Read,_=>safe,Send,()=>requests++);
+                if(requests!=0 || sent.Count!=0)throw new Exception("Alt ran before grace");
+            }
+            fallback.Poll(.4f,receiverWindow,Read,_=>safe,Send,()=>requests++);
+            fallback.Poll(.75f,receiverWindow,Read,_=>safe,Send,()=>requests++);
+            if(requests!=expectedRequests || string.Join(",",sent)!=expectedKeys)
+                throw new Exception("Voice Alt "+label);
+        }
+        Run("not a voice start",false,baseWindow,baseWindow,true,2,false,0,"");
+        Run("ordinary focus succeeded",true,baseWindow,receiverFront,true,2,false,0,"");
+        Run("changed foreground before tap",true,baseWindow,moved,true,2,false,0,"");
+        Run("reused HWND",true,baseWindow,reused,true,2,false,0,"");
+        Run("new desktop input",true,baseWindow,desktopInput,true,2,false,0,"");
+        Run("unknown foreground",true,default,baseWindow,true,2,false,0,"");
+        Run("unsafe desktop or integrity",true,baseWindow,baseWindow,false,2,false,0,"");
+        Run("single attempt",true,baseWindow,baseWindow,true,2,false,1,"18,-18",true);
+        Run("denied injection",true,baseWindow,baseWindow,true,0,false,0,"18,-18");
+        Run("partial injection cleanup",true,baseWindow,baseWindow,true,1,false,0,"18,-18,-18");
+        Run("foreground changed after tap",true,baseWindow,baseWindow,true,2,true,0,"18,-18");
+        Log("Voice-only Alt: ordinary success, changed foreground and input, unsafe/partial attempts, one retry passed (mock)");
+    }
+    void VerifyStatelessVoice(){
+        var previousEmit=sendState;
+        string pulses="";
+        sendState=x=>pulses+=x?"T":"F";
+        VerifyVoiceAltSafety();
+        if(Options.VoiceMode(false,2)!=VoiceTrigger.Toggle || Options.VoiceMode(true,2)!=VoiceTrigger.Automatic ||
+           new Options{Cloud=true,VoiceTriggerMode=2}.Upgrade().VoiceTriggerMode!=1 ||
+           new Options{ThirdParty=true,VoiceTriggerMode=2}.Upgrade().VoiceTriggerMode!=2)
+            throw new Exception("Legacy automatic migration");
+        if(!WantsReceiverFocus(false,true,false) || !WantsReceiverFocus(true,true,true) ||
+           WantsReceiverFocus(true,true,false) || WantsReceiverFocus(true,false,true))
+            throw new Exception("Receiver focus edges");
+        if(VoiceFocusFailureHint(false,false) || VoiceFocusFailureHint(false,true) ||
+           VoiceFocusFailureHint(true,true) || !VoiceFocusFailureHint(true,false))
+            throw new Exception("Only explicit voice focus failure gets a hint");
+        if(!VrAltAllowed(true,true,false) || VrAltAllowed(false,true,false) ||
+           VrAltAllowed(true,false,false) || VrAltAllowed(true,true,true))
+            throw new Exception("VR Alt only on deliberate edge with the VR scene foreground and no voice request");
+        var indicator=new WheelDirectionMark();
+        indicator.Observe(0,1);
+        if(!indicator.NeedsPaint(1) || !indicator.Paint(1,out double angle) || Math.Abs(angle)>.001)
+            throw new Exception("Wheel indicator first visible");
+        indicator.Observe(1,0);
+        if(indicator.NeedsPaint(1.02f) || !indicator.NeedsPaint(1.04f) ||
+           !indicator.Paint(1.04f,out angle) || Math.Abs(angle-Math.PI/2)>.001)
+            throw new Exception("Wheel indicator coalesces angle-only paint");
+        indicator.Observe(0,0);
+        if(!indicator.NeedsPaint(1.045f) || indicator.Paint(1.045f,out _) || indicator.NeedsPaint(1.05f))
+            throw new Exception("Wheel indicator clears exactly on neutral");
+        VerifyDirectKeyPulses();
+        var pulse=new WheelPressPulse();
+        if(!WheelPressPulse.Action(6) || !WheelPressPulse.Action(7) || WheelPressPulse.Action(4) ||
+           pulse.Poll(1))throw new Exception("Wheel press routing");
+        pulse.Start(7,1);
+        if(pulse.At(7,1.05f)<=0 || pulse.At(6,1.05f)!=0 ||
+           !pulse.Poll(1.2f) || pulse.Poll(1.21f) || pulse.At(7,1.21f)!=0)
+            throw new Exception("Wheel press cleanup");
+        var realDispatch=voiceDispatch;
+        var events=new System.Collections.Generic.List<int>();
+        bool sent=false;var realSend=sendChat;sendChat=_=>sent=true;
+        options=new Options{ThirdParty=true,VoiceKeyCode=(int)Keys.F2,VoiceTriggerMode=2};
+        EnsureReceiver();var form=receiver;var field=receiverField;
+        if(ReceiverStatusText(true)!="输入法准备就绪" || ReceiverStatusText(false)!="等待获取焦点" ||
+           receiverStatus==null || receiverStatus.Bounds.Right>=receiver.ClientSize.Width ||
+           receiver.Controls.OfType<Button>().Any() || CancelReceiverVoice())
+            throw new Exception("Passive receiver status and no stop button");
+        doc.Clear();
+        field.Text="before voice request";
+        if(doc.Count!=0)throw new Exception("Receiver is dormant initially");
+        voiceDispatch=keys=>{events.AddRange(keys);return keys.Length;};
+        try{
+            for(int i=0;i<2;i++){
+                Sync(false);pulses="";
+                StartOneShot();
+                if(pulses!="")throw new Exception("OSC before shortcut dispatch");
+                if(!oneShotPending || !awaitingFocus || Listening || dictating || systemInput!=null || mic!=null)
+                    throw new Exception("One-shot must not start a session");
+                if(voiceFeedback!="正在准备")throw new Exception("Preparing voice feedback");
+                awaitingFocus=false;SendOneShot(Keys.F2); // Mock successful focus/dispatch; never inject in QA.
+                if(pulses!="T")throw new Exception("Automatic OSC activation");
+                typing.Tick(Time+5,true,false,sendState);
+                if(pulses!="TT")throw new Exception("Automatic OSC refresh");
+                typing.Tick(Time+11,true,false,sendState);
+                if(pulses!="TTF")throw new Exception("Automatic OSC expiry");
+                if(voiceFeedback!="正在语音输入...")
+                    throw new Exception("External activation feedback after dispatch");
+                if(Listening || dictating || externalVoice!=null || !autoReception || !ReferenceEquals(form,receiver))
+                    throw new Exception("One-shot must remain stateless");
+                if(i==0){
+                    field.Text="first";
+                    if(pulses!="TTFT")throw new Exception("Automatic OSC transcript");
+                    field.Text="first.";field.Text="first.";
+                    if(doc.Text!="first.")throw new Exception("Repeated/corrected transcript");
+                    doc.Literal("!");field.Text="first. More";
+                    if(doc.Text!="first.! More")throw new Exception("Draft edit protected");
+                    field.Text="first. More here";
+                    if(doc.Text!="first.! More here")throw new Exception("Continued transcript must not duplicate skipped prefix");
+                    field.Clear();field.Text="first. More here";
+                    if(doc.Text!="first.! More here")throw new Exception("Reset replay dedup");
+                }
+            }
+            field.Text=" next";
+            if(doc.Text!="first.! More herenext" || sent || string.Join(",",events)!="113,-113,113,-113")
+                throw new Exception("Exactly one tap per click and draft only");
+            options.VoiceTriggerMode=1;
+            field.Text="ignored after mode switch";
+            if(doc.Text!="first.! More herenext")throw new Exception("Mode switch disables auto reception");
+            options.VoiceTriggerMode=2;
+            Command("发送");field.Text=" next late";
+            if(!sent || doc.Text!="" || autoReception)throw new Exception("Late auto text after send");
+            StartOneShot();awaitingFocus=false;SendOneShot(Keys.F2);StopFeatures();field.Text="delayed";
+            if(doc.Text!="" || autoReception)throw new Exception("Late auto text after stop");
+        }finally{Sync(false);sendState=previousEmit;ResetAutoVoice();voiceDispatch=realDispatch;sendChat=realSend;doc.Clear();}
+        Log("Persistent receiver, focus edges, two stateless shortcut taps, draft dedup and finite wheel press passed");
+    }
+    void VerifyDirectKeyPulses(){
+        int oldLang=language,oldLayout=layout;
+        try{
+            foreach(int lang in new[]{1,2,0}){
+                language=lang;
+                SetLayout(lang==0?3:Options.HoneycombLayout);
+                int slot=Array.IndexOf(labels,lang==2?"1":"a");
+                if(slot<0 || HexLayout)throw new Exception("Missing direct-layout test key");
+                var loc=xy[slot];
+                Pointer(loc,Surface.Miss,true);
+                if(BoardPressAt(slot)<=0 || BoardPressAt(slot+1)!=0)
+                    throw new Exception("Direct key press must drive one shared pulse");
+                Pointer(loc,Surface.Miss,false);
+                if(hover!=slot || held || drawing)throw new Exception("Direct release must not flash off or retain trigger");
+                doc.Clear();ClearCode();
+            }
+            language=0;SetLayout(Options.HoneycombLayout);
+            if(BoardPressAt(0)!=0)throw new Exception("Direct press animation leaked to glide board");
+        }finally{boardPress.Clear();language=oldLang;SetLayout(oldLayout);doc.Clear();}
+        Log("English, number and Xiaohe keys use the same finite press pulse; glide unchanged");
+    }
+    void VerifyVoiceModes(){
+        Sync(false);
+        string sent="";
+        sendState=value=>sent+=value?"T":"F";
+        for(int type=0;type<3;type++)foreach(VoiceTrigger mode in new[]{VoiceTrigger.Hold,VoiceTrigger.Toggle}){
+            options=new Options{ThirdParty=type==2,Cloud=type==1,VoiceKeyCode=(int)Keys.F2,
+                VoiceTriggerMode=(int)mode,VoiceKey="mock",VoiceIdleSeconds=17};
+            doc.Clear();sent="";VoicePress(1);
+            if(sent!="T")throw new Exception("Voice OSC start "+type+" "+mode);
+            if(type==1 && activity!="正在语音输入...")throw new Exception("API cue follows active microphone");
+
+            if(!Listening || (mic!=null)!=options.Cloud || (voiceSource==1)!=(mode==VoiceTrigger.Hold))
+                throw new Exception("Voice input start "+type+" "+mode);
+
+            UpdateVoice("新文字");
+            if(type==0 && mode==VoiceTrigger.Automatic){
+                spiral.SelectTool(2);PaintWheel();
+                SnapshotImage(wheel.Image,"listening.png");
+            }
+            CheckVoiceRelease(0);
+            if(mode!=VoiceTrigger.Hold){
+                if(!Listening)throw new Exception("Button release stopped toggle or automatic");
+                VoicePress(1);
+            }
+            if(sent!="TF")throw new Exception("Voice OSC stop "+type+" "+mode+" "+sent);
+            if(Listening || dictating || voiceSource!=0)throw new Exception("Voice end "+type+" "+mode);
+        }
+        VerifyStatelessVoice();
+        sent="";
+        var realSend=sendChat;
+        string sentText=null;
+        sendChat=value=>sentText=value;
+        try{
+            for(int type=0;type<3;type++)foreach(VoiceTrigger mode in new[]{VoiceTrigger.Hold,VoiceTrigger.Toggle}){
+                options=new Options{ThirdParty=type==2,Cloud=type==1,VoiceKeyCode=(int)Keys.F2,
+                    VoiceTriggerMode=(int)mode,VoiceKey="mock",Key="mock",Typing=false};
+                doc.Clear();doc.Literal("前");VoicePress(1);
+                UpdateVoice("发送内容");sentText=null;
+                Command("发送");
+                if(sentText!="前发送内容" || doc.Count!=0 || Listening || dictating || voiceSource!=0)
+                    throw new Exception("Voice send "+type+" "+mode);
+                VoicePress(1);UpdateVoice("翻译内容");
+                Feature(true);
+                if(!choosingLanguage || doc.Text!="翻译内容" || Listening || dictating || voiceSource!=0)
+                    throw new Exception("Voice translate "+type+" "+mode);
+                CloseSubmenu();doc.Clear();
+            }
+        }finally{sendChat=realSend;}
+        if(sent!="")throw new Exception("Voice OSC disabled");
+        sendState=_=>{};
+        Log("All six managed voice modes preserve preview on mock send and translation selection");
+        Log("All six managed voice modes, manual release and text reset passed (simulated)");
+    }
+    void VerifyVoicePress(){
+        options=new Options{ThirdParty=true,VoiceKeyCode=(int)Keys.F2,VoiceTriggerMode=(int)VoiceTrigger.Hold};
+        options.Buttons[0]=PadMap.Voice;
+        Opacity=0;ShowInTaskbar=false;Show();
+        var sent=new System.Collections.Generic.List<int>();
+        foreach(int key in new[]{1,64}){
+            lastActions=0;spiral.SelectTool(5);
+            DispatchPad(PadMap.Actions(options.Buttons,key),false,key);
+            if(systemInput==null || voiceSource!=key)throw new Exception("Hold source "+key);
+            sent.Clear();
+            externalVoice=new VoiceShortcut(Keys.F2,VoiceTrigger.Hold,keys=>{sent.AddRange(keys);return keys.Length;});
+            externalVoice.Start();spiral.SelectTool(2);
+            CheckVoiceRelease(key);
+            if(sent.Count!=1 || finishingInput)throw new Exception("Premature key up");
+            CheckVoiceRelease(key==8?64:8);CheckVoiceRelease(0);
+            if(!finishingInput || voiceSource!=0 || string.Join(",",sent)!="113,-113")
+                throw new Exception("Physical button release");
+            systemInput.Text="松手结果";
+            if(doc.Text!="松手结果")throw new Exception("Delayed text after release");
+            StopFeatures();
+        }
+        lastActions=0;VoicePress(MouseVoice);awaitingFocus=true;
+        FinishInput();
+        if(systemInput!=null || voiceSource!=0 || awaitingFocus)throw new Exception("Released before focus");
+        options.VoiceTriggerMode=(int)VoiceTrigger.Toggle;
+        VoicePress(1);CheckVoiceRelease(0);
+        if(systemInput==null || voiceSource!=0)throw new Exception("Toggle released early");
+        StopFeatures();VerifyVoiceModes();Hide();spiral.Reset();
+        Log("Direct voice, wheel hold, physical release, delayed text and toggle passed (simulated)");
+    }
+    static void VerifyRegistration(){
+        foreach(bool initial in new[]{false,true}){
+            bool auto=initial;
+            int adds=0,removes=0;
+            void Ensure(){adds++;}
+            void Set(bool v){auto=v;}
+            Valve.VR.EVRApplicationError Remove(){
+                removes++;auto=!initial;
+                return Valve.VR.EVRApplicationError.None;
+            }
+            if(!SteamInput.Reconcile(initial,()=>auto,Set,Ensure,Remove) || auto!=initial || adds!=2 || removes!=1)
+                throw new Exception("SteamVR duplicate cleanup");
+            if(!SteamInput.Reconcile(initial,()=>auto,Set,Ensure,null) || auto!=initial || adds!=3 || removes!=1)
+                throw new Exception("SteamVR subsequent launch");
+            if(SteamInput.Reconcile(initial,()=>auto,Set,Ensure,()=>Valve.VR.EVRApplicationError.IPCFailed))
+                throw new Exception("SteamVR cleanup must retry");
+        }
+    }
+    void VerifyReleaseSettings(){
+        var dir=Path.Combine(Path.GetTempPath(),"SparrowAudit-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try{
+            var path=Path.Combine(dir,"options.json");
+            File.WriteAllText(path,"{broken");
+            var defaults=Options.Load(path,out string warning);
+            if(warning==null || defaults.OscPort!=9000 || defaults.Layout!=0 ||
+                Directory.GetFiles(dir,"options.json.invalid-*").Length!=1 ||
+                Options.Load(path,out warning).OscPort!=9000 || warning!=null)throw new Exception("Broken settings recovery");
+            foreach(int n in new[]{0,-1,1,9000,9100,65535,65536}){
+                var o=Options.Decode(Options.Encode(new Options{OscPort=n})).Upgrade();
+                if(o.OscPort!=(n<1 || n>65535?9000:n))throw new Exception("OSC port validation");
+            }
+        }finally{foreach(var path in Directory.GetFiles(dir))File.Delete(path);Directory.Delete(dir);}
+        using(var udp=new System.Net.Sockets.UdpClient(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback,0))){
+            int port=((System.Net.IPEndPoint)udp.Client.LocalEndPoint).Port;
+            udp.Client.ReceiveTimeout=2000;
+            var src=new System.Net.IPEndPoint(System.Net.IPAddress.Any,0);
+            Chatbox.Send("test",port);Chatbox.Typing(true,port);Chatbox.Typing(false,port);
+            foreach(var packet in new[]{Chatbox.Packet("test"),Chatbox.TypingPacket(true),Chatbox.TypingPacket(false)})
+                if(!udp.Receive(ref src).SequenceEqual(packet))throw new Exception("OSC custom endpoint");
+        }
+        int pending=3,attempts=0,closes=0;
+        uint Step()=>Microphone.ReleaseStep(ref pending,()=>0u,
+            index=>index==1 && attempts++==0?33u:0u,()=>++closes==1?33u:0u);
+        if(Step()!=33 || pending!=2 || closes!=0 || Step()!=33 || pending!=0 || Step()!=0 || closes!=2)
+            throw new Exception("Microphone retry");
+        string seen="";
+        ModelStore.WithFallback((url,p,ct)=>{
+            if(url==ModelStore.Mirror){seen+="C";throw new InvalidDataException();}
+            if(url==ModelStore.Address)seen+="G";
+            return System.Threading.Tasks.Task.CompletedTask;
+        },null,System.Threading.CancellationToken.None).GetAwaiter().GetResult();
+        if(seen!="CG")throw new Exception("Model fallback");
+        Log("Custom port, broken profile, microphone retry and model fallback passed");
+    }
+    int VerifyFeatures(){
+        VerifyReleaseSettings();
+        VerifyRegistration();
+        if(!CloudApi.HttpError("open.bigmodel.cn",429,"{\"error\":{\"code\":\"1305\"}}").Contains("模型繁忙") ||
+           !CloudApi.HttpError("open.bigmodel.cn",429,"{\"code\":1113}").Contains("余额") ||
+           CloudApi.HttpError("api.siliconflow.cn",429,"{\"code\":1305}").Contains("模型繁忙"))
+            throw new Exception("Provider error mapping");
+        testing=true;
+        var codec=new System.Runtime.Serialization.Json.DataContractJsonSerializer(typeof(Options));
+        using(var memory=new System.IO.MemoryStream()){
+            var profile=new Options{Layout=3,ScanLanguage="es-MX",ScanTarget="日语"};profile.Buttons[0]=PadMap.Translate;
+            codec.WriteObject(memory,profile);memory.Position=0;
+            var readBack=((Options)codec.ReadObject(memory)).Upgrade();
+            if(readBack.ScanLanguage!="es-MX" || readBack.ScanTarget!="日语" ||
+                DefaultSource(new[]{"en-US","es-MX"},readBack.ScanLanguage)!=1 ||
+                DefaultSource(new[]{"es-MX","en-US"},"missing")!=1 ||
+                DefaultTarget("日语")<0 || StandardTargets[DefaultTarget("日语")]!="日语" ||
+                new Options{Layout=1}.Upgrade().Layout!=0)throw new Exception("Photo defaults or layout migration");
+            if(readBack.Layout!=3 || readBack.Buttons[0]!=PadMap.Translate)throw new Exception("Control profile");
+        }
+        using(var old=new System.IO.MemoryStream(Encoding.UTF8.GetBytes("{\"Layout\":2,\"Version\":2}"))){
+            var migrated=((Options)codec.ReadObject(old)).Upgrade();
+            if(migrated.Phrases.Length!=8 || migrated.CopyPhrase || migrated.Layout!=2 || migrated.VoiceIdleSeconds!=10 || migrated.VoiceTriggerMode!=1 || !migrated.Buttons.SequenceEqual(PadMap.Default()))throw new Exception("Profile migration");
+        }
+        var bindings=PadMap.Upgrade(new[]{4,14,3,2,13,0,1});
+        if(!bindings.SequenceEqual(new[]{4,14,3,2,13,0}) || !bindings.SequenceEqual(PadMap.Default()) ||
+           PadMap.Actions(bindings,64)!=(1<<PadMap.Confirm) || Has(PadMap.Actions(bindings,63),PadMap.Confirm))
+            throw new Exception("Fixed trigger");
+        for(int i=0;i<PadMap.Names.Length;i++)
+            if(PadMap.Id(i)==PadMap.Confirm || PadMap.Index(PadMap.Id(i))!=i)throw new Exception("Selectable actions");
+        Log("Controller settings and legacy profile migration passed");
+        Settings();VerifyVoiceShortcut();
+        float since=-1;
+        if(StableFocus(false,0,ref since) || StableFocus(true,.12f,ref since) ||
+           StableFocus(false,.16f,ref since) || StableFocus(true,.5f,ref since) ||
+           !StableFocus(true,.58f,ref since))throw new Exception("Dictation focus delay");
+        Log("Delayed dictation activation and focus interruption passed");
+        foreach(bool third in new[]{false,true}){
+            options.ThirdParty=third;options.VoiceKeyCode=(int)Keys.F2;
+            BeginVoice();StartSystemInput();
+            if(receiver==null || receiver.TopMost || receiver.ShowInTaskbar || Visible || systemInput.Parent!=receiver)
+                throw new Exception("Independent voice window");
+            receiver.Opacity=0;receiver.Show();
+            systemInput.Text="实时";systemInput.Text="实时听写";
+            if(doc.Text!="实时听写")throw new Exception("Dictation preview");
+            using(var preview=new System.Drawing.Bitmap(receiver.Width,receiver.Height)){
+                receiver.DrawToBitmap(preview,new System.Drawing.Rectangle(0,0,receiver.Width,receiver.Height));
+                SnapshotImage(preview,"voice-window.png");
+            }
+            var previous=receiver;
+            StopFeatures();
+            BeginVoice();StartSystemInput();awaitingFocus=true;
+            FinishInput();
+            if(awaitingFocus || dictating || systemInput!=null)throw new Exception("Cancel pending focus");
+            if(previous.IsDisposed || receiver!=previous || doc.Count!=0)throw new Exception("Persistent voice popup cleanup");
+        }
+        VerifyVoicePress();
+        options=new Options();
+        Log("Independent dictation window, text correction and disposal passed (no microphone)");
+        var pending=new TaskCompletionSource<string>();
+        job=pending.Task;cancel=new CancellationTokenSource();
+        var stop=cancel.Token;
+        Command("空格");pending.SetResult("late");
+        if(!stop.IsCancellationRequested || job!=null || doc.Text!=" ")throw new Exception("Stale result");
+        doc.Clear();
+        var o=new Options{Key="example",VoiceKey="voice-test"};
+        var profileCopy=o.ForTarget(o.Target);profileCopy.Vision=true;profileCopy.VisionModel="fixture";
+        var saved=Options.Encode(profileCopy);var plain=Options.Decode(saved);
+        if(!Encoding.UTF8.GetString(saved).Contains(o.Key) || plain.Key!=o.Key || !plain.Vision || plain.VisionModel!="fixture")
+            throw new Exception("JSON settings");
+        Log("Plain JSON and vision settings passed");
+        var audio=Microphone.Wave(new byte[32000]);
+        if(audio.Length!=32044 || BitConverter.ToInt32(audio,24)!=16000)throw new Exception("Wave");
+        using(var http=new HttpClient(new MockApi())){
+            Log("Checking translation");
+            if(Task.Run(()=>CloudApi.Run(o,"你好",null,CancellationToken.None,http)).GetAwaiter().GetResult()!="Hello" ||
+               Task.Run(()=>CloudApi.Run(o,null,audio,CancellationToken.None,http)).GetAwaiter().GetResult()!="世界")throw new Exception("API");
+        }
+        var t=new TypingState();string events="";Action<bool> emit=x=>events+=x?"T":"F";
+        t.Tick(1,true,false,emit);t.Edit(2);t.Tick(2,true,false,emit);t.Tick(3,true,false,emit);
+        t.Tick(4,true,false,emit);t.Tick(6,true,false,emit);t.Tick(7,true,true,emit);t.Tick(8,false,true,emit);
+        if(events!="TTFTF" || Chatbox.TypingPacket(true).Length!=20 ||
+            Encoding.ASCII.GetString(Chatbox.TypingPacket(false))!="/chatbox/typing\0,F\0\0" || Chatbox.TypingPacket(true)[17]!=84)
+            throw new Exception("OSC");
+        InsertResult("你好",true);doc.Position(1);InsertResult("世界",false);doc.Delete();
+        if(doc.Text!="你世好")throw new Exception("Insert");
+        InsertResult("Hello",true);if(doc.Text!="Hello")throw new Exception("Replace");
+        Log("Translation and transcription mocks, OSC state and text editing passed");
+        doc.Position(2);BeginVoice();UpdateVoice("我");UpdateVoice("我们");UpdateVoice("我门");UpdateVoice("我们");
+        if(doc.Text!="He我们llo")throw new Exception("Live replacement");
+        StopFeatures();if(doc.Text!="Hello")throw new Exception("Cancel voice");
+        var queue=new System.Collections.Generic.Queue<byte[]>();var chunks=new SpeechChunks();
+        for(int i=0;i<10;i++)chunks.Add(new byte[3200],queue);
+        if(queue.Count!=0)throw new Exception("Silent upload");
+        var sound=Enumerable.Repeat((byte)10,3200).ToArray();
+        for(int i=0;i<10;i++)chunks.Add(sound,queue);
+        for(int i=0;i<5;i++)chunks.Add(new byte[3200],queue);
+        if(queue.Count!=1)throw new Exception("Pause");
+        for(int i=0;i<40;i++)chunks.Add(sound,queue);
+        if(queue.Count!=2)throw new Exception("Continuous speech");
+        foreach(string url in new[]{"https://open.bigmodel.cn",Options.Zhipu+"/",Options.Zhipu+"/chat/completions"}){
+            o.Url=url;o.VoiceUrl=Options.Zhipu+"/audio/transcriptions";
+            if(o.Endpoint(false).AbsoluteUri!=Options.Zhipu+"/chat/completions" ||
+                o.Endpoint(true).AbsoluteUri!=Options.Zhipu+"/audio/transcriptions")throw new Exception("GLM address");
+        }
+        var textOnly=new Options{VisionUrl=Options.Zhipu,VisionModel="glm-4-flash",VisionKey="test"};
+        using(var stub=new HttpClient(new MockApi())){
+            try{
+                CloudApi.Run(textOnly,null,null,CancellationToken.None,stub,png:new byte[]{1}).GetAwaiter().GetResult();
+                throw new Exception("Text model accepted for image");
+            }catch(FeatureError e) when(e.Message.Contains("不支持读图")){}
+        }
+        o.Chat="glm-4-flash";o.Speech="glm-asr-2512";
+        using(var http=new HttpClient(new MockApi())){
+            if(Task.Run(()=>CloudApi.Run(o,"你好",null,CancellationToken.None,http)).GetAwaiter().GetResult()!="Hello" ||
+               Task.Run(()=>CloudApi.Run(o,null,audio,CancellationToken.None,http)).GetAwaiter().GetResult()!="世界")throw new Exception("GLM");
+        }
+        using(var http=new HttpClient(new MockApi())){
+            var samples=new System.Collections.Generic.Queue<byte[]>();
+            if(!TestSpeech(o,samples,CancellationToken.None,http).Result.Contains("未上传"))throw new Exception("Silent test");
+            samples.Enqueue(audio);samples.Enqueue(audio);
+            if(!Task.Run(()=>TestSpeech(o,samples,CancellationToken.None,http)).Result.Contains("世界"))throw new Exception("ASR test");
+            Log("Speech test: silence skipped and GLM mock passed");
+        }
+        foreach(int i in LayoutIds){SetLayout(i);if(layout!=i || slip.Hive!=(i==0))throw new Exception("Layout");}
+        Log("Live replacement, cancel, audio segmentation, independent keys and GLM endpoints passed");
+        return 0;
+    }
+}

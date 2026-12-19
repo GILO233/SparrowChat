@@ -1,0 +1,22 @@
+{
+  "source": "builtin",
+  "applications": [
+    {
+      "app_key": "local.vrpinyin.lite",
+      "launch_type": "binary",
+      "binary_path_windows": "SparrowChat.exe",
+      "action_manifest_path": "Data/SteamVR/actions.json",
+      "strings": {
+        "en_us": {
+          "name": "SparrowChat"
+        },
+        "zh_cn": {
+          "name": "雀语输入法 · SparrowChat",
+          "description": "SteamVR 中文滑行输入法"
+        }
+      },
+      "is_dashboard_overlay": true,
+      "arguments": "-steamvr"
+    }
+  ]
+}

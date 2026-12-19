@@ -1,0 +1,120 @@
+{
+  "controller_type": "oculus_touch",
+  "name": "SparrowChat Touch",
+  "description": "Choose a binding for Toggle keyboard in SteamVR",
+  "bindings": {
+    "/actions/global": {
+      "sources": []
+    },
+    "/actions/typing": {
+      "sources": [
+        {
+          "path": "/user/hand/left/input/trigger",
+          "mode": "trigger",
+          "inputs": {
+            "pull": {
+              "output": "/actions/typing/in/lefttrigger"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/left/input/grip",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/typing/in/leftgrip"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/left/input/joystick",
+          "mode": "joystick",
+          "inputs": {
+            "position": {
+              "output": "/actions/typing/in/leftstick"
+            },
+            "click": {
+              "output": "/actions/typing/in/leftclick"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/left/input/x",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/typing/in/leftprimary"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/left/input/y",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/typing/in/leftsecondary"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/right/input/trigger",
+          "mode": "trigger",
+          "inputs": {
+            "pull": {
+              "output": "/actions/typing/in/righttrigger"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/right/input/grip",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/typing/in/rightgrip"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/right/input/joystick",
+          "mode": "joystick",
+          "inputs": {
+            "position": {
+              "output": "/actions/typing/in/rightstick"
+            },
+            "click": {
+              "output": "/actions/typing/in/rightclick"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/right/input/a",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/typing/in/rightprimary"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/right/input/b",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/typing/in/rightsecondary"
+            }
+          }
+        }
+      ],
+      "poses": [
+        {
+          "path": "/user/hand/left/pose/tip",
+          "output": "/actions/typing/in/leftaim"
+        },
+        {
+          "path": "/user/hand/right/pose/tip",
+          "output": "/actions/typing/in/rightaim"
+        }
+      ]
+    }
+  }
+}

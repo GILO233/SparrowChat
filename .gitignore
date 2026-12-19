@@ -1,0 +1,26 @@
+/Library/
+/Temp/
+/Logs/
+/UserSettings/
+/Build*/
+.vs/
+obj/
+*.csproj
+*.sln*
+*.user
+*.jsonl
+*.csv
+*.log
+Recordings/
+*.pfx
+*.key
+.env
+# Reproducible native engine and large generated tables
+/Assets/StreamingAssets/VRRime/
+/Assets/StreamingAssets/VRRime.meta
+
+options.json
+*.p12
+*.pem
+.env.*
+*.dmp

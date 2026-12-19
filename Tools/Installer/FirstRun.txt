@@ -1,0 +1,26 @@
+雀语输入法 SparrowChat · Windows x64 正式版 0.58.1
+
+从开始菜单打开 SparrowChat。程序默认驻留在任务栏托盘，双击图标打开设置。
+首次使用请先运行 SteamVR，等待输入法注册，然后在 SteamVR 控制器绑定中找到 SparrowChat，
+为「显示或隐藏键盘」绑定按键。以后会随 SteamVR 启动。输入法的设置 → 帮助中有操作说明。
+右键托盘图标选择「测试键盘」，可在桌面上试用。VR 键盘已展开时请先收起。
+
+建议使用 Windows 10 22H2 或 Windows 11 x64，.NET Framework 4.8 或更高、Direct3D 11、SteamVR。
+不需要 Unity、开发工具或单独安装 Rime。微软拼音接口不可用时自动使用内置轻量万象。
+完整版语法模型优先从万象 CNB 节点下载，失败后尝试 GitHub。
+手动下载 https://github.com/amzxyz/rime-wanxiang-data/releases/download/LTS/wanxiang-lts-zh-hans.gram
+在键盘页选择「本地导入」，或将 wanxiang-lts-zh-hans.gram 放到 %LOCALAPPDATA%\VRPinyinLite\Models 后重新打开设置。
+Windows 拍照识别需要对应的 OCR 语言组件。
+Windows 语音键入需要麦克风权限和系统支持。使用第三方语音输入时，请另装相应软件。
+云翻译、视觉和云语音使用你填写的服务和密钥，分别会发送文本、框选图片或录音。
+密钥以明文保存到当前用户的 %LOCALAPPDATA%\VRPinyinLite\options.json，请勿分享该文件。
+
+在 VRChat 内启用 OSC。输入法托盘菜单的 OSC 和键盘设置的「同步 VRChat 正在输入状态」均打开时，
+语音输入也会同步正在输入状态。默认目标为本机 UDP 9000 端口。
+如果修改了 VRChat 的 OSC 接收端口，请在「设置 → 键盘」中填写相同的 OSC 目标端口。
+第三方自动模式从快捷键触发开始显示，等待首段文字最多 10 秒。每次收到新文字后续显 4 秒。
+右键托盘图标开启「记录日志」，复现问题后再次点击停止。反馈时请附 Performance 中的 CSV 和 TXT，
+以及 %LOCALAPPDATA%\SparrowChat\Diagnostics 下的 Graphics.log（含内存、显存和 OSC 状态）。日志默认关闭。
+程序默认安装在 %LOCALAPPDATA%\Programs\SparrowChat，也可以在安装向导里修改目录。若已安装其他测试版，请先退出旧版。
+卸载前请在 SteamVR 中关闭雀语自动启动并退出雀语。可通过 Windows 已安装的应用卸载。
+卸载会保留当前用户的设置和另行下载的模型。

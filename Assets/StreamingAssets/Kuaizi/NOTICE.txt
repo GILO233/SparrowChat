@@ -1,0 +1,21 @@
+SparrowChat uses the Kuaizi Chinese glide keyboard library
+Copyright (C) 2025 Crazydan Studio <https://studio.crazydan.org>
+https://github.com/crazydan-studio/kuaizi-ime-android/tree/b87707d512902c14b3f1046a2108d5d50fe4aa60
+GNU Lesser General Public License, version 3 or later. No warranty.
+The LGPL-3.0 and GPL-3.0 texts are included in this directory.
+
+Modified on 2026-12-11 for VRPinyin. Assets/Kuaizi/Slip.cs is the C# adaptation of
+PinyinKeyTable.createFullKeyGrid and createNextCharKeys, PinyinKeyboard slip
+handling, PinyinCharsTree and InputCharsSlipStateData. The port caches continuation
+grids. Latin.cs adapts LatinKeyTable's default keyboard. Updated 2026-12-12
+to pack the Chinese grid in VR. Only the spelling inventory and keyboard
+logic are used. No Android UI, app icons, XPad, emoji lookup or math mode is used.
+
+Updated 2026-12-14. The adapted library is distributed as SparrowGlide.dll
+under LGPL-3.0-or-later. Complete corresponding C# sources are in this folder.
+To rebuild from this folder using a Visual Studio Developer Command Prompt
+with Roslyn and .NET Framework 4.8 references:
+csc /langversion:latest /target:library /out:SparrowGlide.dll Slip.cs Latin.cs
+Exit SparrowChat and replace SparrowGlide.dll next to SparrowChat.exe.
+Modification of this library and reverse engineering for debugging changes
+to the library are permitted. Retain these notices with redistributed copies.

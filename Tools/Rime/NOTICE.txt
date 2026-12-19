@@ -1,0 +1,16 @@
+VRPinyin local Windows backend
+
+librime 1.18.0 Windows MSVC x64, RIME Developers, BSD-3-Clause.
+https://github.com/rime/librime/releases/tag/1.18.0
+See rime-LICENSE.txt and version-info.txt for the official plugin build, including
+Octagram (https://github.com/lotem/librime-octagram, revision 57d18b9).
+
+Wanxiang (amzxyz and contributors), CC BY 4.0
+https://github.com/amzxyz/rime-wanxiang/releases/tag/v18.2.4
+https://github.com/amzxyz/rime-wanxiang-data/releases/tag/LTS
+https://creativecommons.org/licenses/by/4.0/
+See wanxiang-LICENSE.txt. Seven source tables from the base package are compiled
+into Rime's binary format. The Simplified Chinese LTS gram model is unmodified.
+vrwx.schema.yaml adapts the tone mapping and grammar settings for fully spelled,
+gesture-separated syllables. Desktop shortcuts, Lua, and user learning are off.
+This custom configuration is not endorsed by the upstream authors.

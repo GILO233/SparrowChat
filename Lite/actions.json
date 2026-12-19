@@ -1,0 +1,137 @@
+{
+  "action_sets": [
+    {
+      "name": "/actions/global",
+      "usage": "leftright"
+    },
+    {
+      "name": "/actions/typing",
+      "usage": "leftright"
+    }
+  ],
+  "actions": [
+    {
+      "name": "/actions/global/in/toggle",
+      "type": "boolean",
+      "requirement": "optional"
+    },
+    {
+      "name": "/actions/typing/in/lefttrigger",
+      "type": "vector1",
+      "requirement": "optional"
+    },
+    {
+      "name": "/actions/typing/in/leftgrip",
+      "type": "boolean",
+      "requirement": "optional"
+    },
+    {
+      "name": "/actions/typing/in/leftstick",
+      "type": "vector2",
+      "requirement": "optional"
+    },
+    {
+      "name": "/actions/typing/in/leftclick",
+      "type": "boolean",
+      "requirement": "optional"
+    },
+    {
+      "name": "/actions/typing/in/leftprimary",
+      "type": "boolean",
+      "requirement": "optional"
+    },
+    {
+      "name": "/actions/typing/in/leftsecondary",
+      "type": "boolean",
+      "requirement": "optional"
+    },
+    {
+      "name": "/actions/typing/in/leftaim",
+      "type": "pose",
+      "requirement": "optional"
+    },
+    {
+      "name": "/actions/typing/in/righttrigger",
+      "type": "vector1",
+      "requirement": "optional"
+    },
+    {
+      "name": "/actions/typing/in/rightgrip",
+      "type": "boolean",
+      "requirement": "optional"
+    },
+    {
+      "name": "/actions/typing/in/rightstick",
+      "type": "vector2",
+      "requirement": "optional"
+    },
+    {
+      "name": "/actions/typing/in/rightclick",
+      "type": "boolean",
+      "requirement": "optional"
+    },
+    {
+      "name": "/actions/typing/in/rightprimary",
+      "type": "boolean",
+      "requirement": "optional"
+    },
+    {
+      "name": "/actions/typing/in/rightsecondary",
+      "type": "boolean",
+      "requirement": "optional"
+    },
+    {
+      "name": "/actions/typing/in/rightaim",
+      "type": "pose",
+      "requirement": "optional"
+    }
+  ],
+  "default_bindings": [
+    {
+      "controller_type": "oculus_touch",
+      "binding_url": "touch.json"
+    }
+  ],
+  "localization": [
+    {
+      "language_tag": "en_US",
+      "/actions/global": "Keyboard visibility",
+      "/actions/typing": "Chinese typing",
+      "/actions/global/in/toggle": "Toggle keyboard",
+      "/actions/typing/in/lefttrigger": "Left trigger",
+      "/actions/typing/in/leftgrip": "Left grip",
+      "/actions/typing/in/leftstick": "Left stick",
+      "/actions/typing/in/leftclick": "Left click",
+      "/actions/typing/in/leftprimary": "Left primary",
+      "/actions/typing/in/leftsecondary": "Left secondary",
+      "/actions/typing/in/leftaim": "Left aim",
+      "/actions/typing/in/righttrigger": "Right trigger",
+      "/actions/typing/in/rightgrip": "Right grip",
+      "/actions/typing/in/rightstick": "Right stick",
+      "/actions/typing/in/rightclick": "Right click",
+      "/actions/typing/in/rightprimary": "Right primary",
+      "/actions/typing/in/rightsecondary": "Right secondary",
+      "/actions/typing/in/rightaim": "Right aim"
+    },
+    {
+      "language_tag": "zh_CN",
+      "/actions/global": "全局快捷键",
+      "/actions/typing": "输入操作",
+      "/actions/global/in/toggle": "显示或隐藏键盘",
+      "/actions/typing/in/lefttrigger": "左手扳机",
+      "/actions/typing/in/leftgrip": "左手握柄",
+      "/actions/typing/in/leftstick": "左手摇杆",
+      "/actions/typing/in/leftclick": "左手摇杆按下",
+      "/actions/typing/in/leftprimary": "左手主键",
+      "/actions/typing/in/leftsecondary": "左手副键",
+      "/actions/typing/in/leftaim": "左手指向",
+      "/actions/typing/in/righttrigger": "右手扳机",
+      "/actions/typing/in/rightgrip": "右手握柄",
+      "/actions/typing/in/rightstick": "右手摇杆",
+      "/actions/typing/in/rightclick": "右手摇杆按下",
+      "/actions/typing/in/rightprimary": "右手主键",
+      "/actions/typing/in/rightsecondary": "右手副键",
+      "/actions/typing/in/rightaim": "右手指向"
+    }
+  ]
+}
