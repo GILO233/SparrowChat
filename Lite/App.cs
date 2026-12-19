@@ -55,7 +55,7 @@ sealed partial class App:Form {
     }
     App(){
         sendState=Emit;sendChat=text=>Chatbox.Send(text,options.OscPort);
-        Text=Options.InstanceName+" 0.59.0";Icon=BrandIcon(32);
+        Text=Options.InstanceName+" 0.59.1";Icon=BrandIcon(32);
         ClientSize=new Size(1000,620);FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;
         BackColor=Ink;ForeColor=Color.White;DoubleBuffered=true;KeyPreview=true;
         Font=new Font("Microsoft YaHei UI",10);

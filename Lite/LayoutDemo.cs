@@ -62,7 +62,21 @@ sealed partial class App {
             for(int i=0;i<page.Count;i++){
                 using(var path=RightSlice(page,i))
                 using(var b=new SolidBrush(pointing && i==active?Mint:Ice))g.FillPath(b,path);
-                var p=RightLabel(page,i,out float width);TextAt(g,page.Labels[i],p.X,p.Y,width,Math.Min(38,1.7f*width/page.Labels[i].Length),Deep);
+                var p=RightLabel(page,i,out float width);
+                // Match the live wheel's ink bounds without ellipsis trimming.
+                using(var shape=new System.Drawing.Drawing2D.GraphicsPath())
+                using(var family=new FontFamily("Microsoft YaHei UI"))
+                using(var ink=new SolidBrush(Deep)){
+                    shape.AddString(page.Labels[i],family,(int)FontStyle.Regular,64,PointF.Empty,StringFormat.GenericTypographic);
+                    var box=shape.GetBounds();
+                    float scale=Math.Min(39f/64,width/Math.Max(1,box.Width));
+                    var saved=g.Save();
+                    g.TranslateTransform(p.X,p.Y);
+                    g.ScaleTransform(scale,scale);
+                    g.TranslateTransform(-box.Left-box.Width*.5f,-box.Top-box.Height*.5f);
+                    g.FillPath(ink,shape);
+                    g.Restore(saved);
+                }
             }
             TextAt(g,pointing?(page.Next[active]?.Prefix??page.Words[active]):page.Prefix,260,260,180,38,Mint);
             DirectionArc(g,page.Angle(active),38+(RightInner-38)*reach);

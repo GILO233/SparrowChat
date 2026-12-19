@@ -15,6 +15,8 @@ sealed partial class App {
             string root=glm?"/api/paas/v4":"/v1";
             bool audio=msg.RequestUri.AbsolutePath==root+"/audio/transcriptions";
             if(body.Contains("image_url")){
+                if(!body.Contains("<<<SOURCE>>>") || !body.Contains("[NO_TEXT]") || body.Contains("line breaks"))
+                    throw new Exception("Vision response format");
                 if(msg.RequestUri.Host!="vision.example.org" || msg.Headers.Authorization.Parameter!="vision-key" || !body.Contains("vision-fixture") || !body.Contains("简体中文") || body.Contains("null") || !body.Contains("base64,"))
                     throw new Exception("Vision request");
                 string encoded=body.Split(new[]{"base64,"},StringSplitOptions.None)[1].Split('"')[0].Replace("\\/","/");
