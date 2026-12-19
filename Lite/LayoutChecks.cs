@@ -144,7 +144,7 @@ sealed partial class App {
         defaults[0]=PadMap.Layout;
         var action=PadMap.Actions(defaults,1);
         DispatchPad(action,false);DispatchPad(action,false);DispatchPad(0,false);
-        if(layout!=2)throw new Exception("Controller edge");
+        if(layout!=4)throw new Exception("Controller edge");
         options.Target="英语";redraw=true;
         Log("Shuangpin "+DoublePinyin.Covered+" syllables, click-to-Rime, language wheel and mappings passed");
     }

@@ -45,7 +45,9 @@ internal sealed class SteamInput : IDisposable {
     readonly ActionEdge edge=new ActionEdge();
     public bool Bound{get;private set;}
     public int Adapter{get;private set;}
-    internal const string Key="local.vrpinyin.lite";
+    internal static string Key=>Options.PreviewBuild?"local.sparrowchat.preview":"local.vrpinyin.lite";
+    internal static string TogglePath=>Options.PreviewBuild?"/actions/global/in/leftclick":"/actions/global/in/toggle";
+#if !SPARROW_PREVIEW
     static readonly string LocalManifest=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"keyboard.vrmanifest");
     static readonly string Manifest=PrimaryManifest(LocalManifest);
     static string PrimaryManifest(string local){
@@ -66,7 +68,8 @@ internal sealed class SteamInput : IDisposable {
         var other=Path.Combine(dir.Parent.FullName,"BuildLiteNext","keyboard.vrmanifest");
         return File.Exists(other+".retire") && MatchingPair(Manifest,other)?other:null;
     }
-    // The two development builds share one app key. Removing a manifest can
+#endif
+    // Legacy development builds shared one app key. Removing a manifest can
     // also remove the shared key, so reassert the primary and its prior preference.
     internal static bool Reconcile(bool desired,Func<bool> auto,Action<bool> setAuto,
                                    Action ensureMain,Func<EVRApplicationError> removeOld){
@@ -81,6 +84,9 @@ internal sealed class SteamInput : IDisposable {
         if(auto()!=desired)throw new Exception("SteamVR auto-launch preference not applied");
         return complete;
     }
+#if SPARROW_PREVIEW
+    internal static int Install(bool remove)=>2;
+#else
     internal static void Register(bool enable){
         var apps=OpenVR.Applications;
         var oldError=EVRApplicationError.None;
@@ -135,6 +141,7 @@ internal sealed class SteamInput : IDisposable {
             return 0;
         }finally{OpenVR.Shutdown();}
     }
+#endif
     static readonly uint SetSize=Size<VRActiveActionSet_t>(),ButtonSize=Size<InputDigitalActionData_t>(),
         AxisSize=Size<InputAnalogActionData_t>(),PoseSize=Size<InputPoseActionData_t>(),EventSize=Size<VREvent_t>();
     static uint Size<T>()=>(uint)Marshal.SizeOf(typeof(T));
@@ -174,16 +181,16 @@ internal sealed class SteamInput : IDisposable {
         return priorityAvailable;
     }
     EVRInputError Activate(bool active){
-        if(!active)return input.UpdateActionState(wake,SetSize);
-        bool claim=Capture && priorityAvailable && !handoff.Pending;
+        bool claim=active && Capture && priorityAvailable && !handoff.Pending;
         int offset=claim && alternate?2:0;
+        // The wake set always stays at its normal priority, including preview.
         typing[0].nPriority=Priority(claim,true)+offset;
         typing[1].nPriority=Priority(claim,false)+offset;
-        var result=input.UpdateActionState(typing,SetSize);
+        var result=input.UpdateActionState(active?typing:wake,SetSize);
         if(claim && result==EVRInputError.InvalidPriority){
             App.Log("SteamVR refused global priority, using local bindings");
             priorityAvailable=false;
-            return Activate(true);
+            return Activate(active);
         }
         return result;
     }
@@ -192,22 +199,27 @@ internal sealed class SteamInput : IDisposable {
         system=OpenVR.Init(ref error,EVRApplicationType.VRApplication_Overlay);
         if(error!=0 || system==null)throw new Exception("SteamVR "+error);
         try{
-            string dir=Path.Combine(Path.GetDirectoryName(Manifest),"Data","SteamVR");
-            var apps=OpenVR.Applications;
             int adapter=0;
             system.GetDXGIOutputInfo(ref adapter);Adapter=adapter;
+#if SPARROW_PREVIEW
+            // Standalone preview: runtime overlays and input only, no application identity.
+            string dir=Path.Combine(App.Data,"SteamVR");
+#else
+            string dir=Path.Combine(Path.GetDirectoryName(Manifest),"Data","SteamVR");
+            var apps=OpenVR.Applications;
             Register(false);
             uint me=(uint)System.Diagnostics.Process.GetCurrentProcess().Id;
             if(apps.GetApplicationProcessId(Key)!=me){
                 var identity=apps.IdentifyApplication(me,Key);
                 if(identity!=0)throw new Exception("Identity "+identity);
             }
+#endif
             input=OpenVR.Input;
             Check(input.SetActionManifestPath(Path.Combine(dir,"actions.json")));
             wake[0]=typing[0]=Set("/actions/global",101);
             typing[1]=Set("/actions/typing",100);
             CheckPriority();
-            toggle=Handle("/actions/global/in/toggle");
+            toggle=Handle(TogglePath);
             Left=new Hand(this,"left");Right=new Hand(this,"right");
         }catch{OpenVR.Shutdown();throw;}
     }
@@ -228,6 +240,7 @@ internal sealed class SteamInput : IDisposable {
         public bool Valid,Grip,Primary,Secondary,Click,Bound;
         public float Trigger;
         public Vector2 Stick;
+        public bool StickBound;
         public bool Released=>Neutral && Stick.LengthSquared()<=.0144f && Trigger<.10f;
         public bool Neutral=>!Grip && !Primary && !Secondary && !Click && Trigger<.25f && Stick.LengthSquared()<.09f;
         public Hand(SteamInput owner,string side){
@@ -236,7 +249,7 @@ internal sealed class SteamInput : IDisposable {
             string p="/actions/typing/in/"+side;
             trigger=host.Handle(p+"trigger");grip=host.Handle(p+"grip");
             primary=host.Handle(p+"primary");secondary=host.Handle(p+"secondary");
-            click=host.Handle(p+"click");stick=host.Handle(p+"stick");aim=host.Handle(p+"aim");
+            click=Options.PreviewBuild && side=="left"?0:host.Handle(p+"click");stick=host.Handle(p+"stick");aim=host.Handle(p+"aim");
         }
         public void Poll(){
             uint i=host.system.GetTrackedDeviceIndexForControllerRole(role);
@@ -247,8 +260,8 @@ internal sealed class SteamInput : IDisposable {
             if(host.input.GetPoseActionDataRelativeToNow(aim,Space,.01f,ref d,PoseSize,0)==0 && d.bActive && d.pose.bPoseIsValid)
                 m=d.pose.mDeviceToAbsoluteTracking;
             Origin=m.Point();Direction=m.Forward();
-            Trigger=host.Axis(trigger,out Bound).X;Stick=host.Axis(stick,out _);
-            Grip=host.Button(grip);Primary=host.Button(primary);Secondary=host.Button(secondary);Click=host.Button(click);
+            Trigger=host.Axis(trigger,out Bound).X;Stick=host.Axis(stick,out StickBound);
+            Grip=host.Button(grip);Primary=host.Button(primary);Secondary=host.Button(secondary);Click=click!=0 && host.Button(click);
         }
     }
     int ControllerBit(ETrackedControllerRole role,int bit,out Vector3 position){
@@ -387,6 +400,7 @@ internal sealed class SteamInput : IDisposable {
         Status=!Right.Valid?"等待右手柄":!Right.Bound?"手柄未绑定":!armed?"请松开按键并回中摇杆":Capturing?"已展开 · 接管":Capture?"已展开 · 未接管":"已展开";
     }
     internal EVRInputError OpenBindings(){
+        if(Options.PreviewBuild)return EVRInputError.InvalidParam;
         // Prefer the global set containing the keyboard toggle. Request the in-headset UI.
         var result=input.OpenBindingUI(Key,wake[0].ulActionSet,0,false);
         return result==0?result:input.OpenBindingUI(Key,0,0,false);

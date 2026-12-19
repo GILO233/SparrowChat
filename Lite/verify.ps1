@@ -14,7 +14,7 @@ try {
         & $exe
         if($LASTEXITCODE){throw "$suite failed"}
     }
-    foreach($mode in '-verify-tray','-verify-engines','-verify-features','-verify','-verify-http'){
+    foreach($mode in '-verify-radial','-verify-tray','-verify-engines','-verify-features','-verify','-verify-http'){
         $arguments=@($mode)
         if($Snapshots){$arguments+='-snapshots'}
         $p=Start-Process "$pwd/$Destination/SparrowChat.exe" -WindowStyle Hidden -PassThru -Wait -ArgumentList $arguments

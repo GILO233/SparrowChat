@@ -13,7 +13,7 @@ sealed partial class App {
     bool dashVisible,dashDirty,exitFromDash;
     static string TabIcon=>System.IO.Path.Combine(Data,"SteamVR","TabIcon.png");
     string notice="";
-    int dashLayout;
+    int dashLayout,dashEngine;
     int[] dashMap;
     readonly List<Tuple<Rectangle,Action>> dashButtons=new List<Tuple<Rectangle,Action>>();
     static void DashCheck(EVROverlayError e){if(e!=0)throw new Exception("Dashboard "+e);}
@@ -37,10 +37,11 @@ sealed partial class App {
         int before=layout;
         using(var b=PaintDash()){
             SnapshotImage(b,"dashboard.png");
-            if(DashHit(920,DH-1-64)!=0 || dashButtons.Count!=12)throw new Exception("VR binding controls");
-            var desired=(LayoutIndex(before)+1)%3;
-            dashButtons[1+desired].Item2();
-            dashButtons[4].Item2();
+            int first=Options.PreviewBuild?0:1;
+            if(DashHit(920,DH-1-64)!=first-1 || dashButtons.Count!=14+2*first)throw new Exception("VR binding controls");
+            var desired=(LayoutIndex(before)+1)%LayoutIds.Length;
+            dashButtons[first+desired].Item2();
+            dashButtons[first+LayoutIds.Length+EngineNames.Length].Item2();
             if(dashLayout!=LayoutIds[desired] || layout!=before || dashMap[0]==options.Buttons[0])
                 throw new Exception("VR draft isolation");
         }
@@ -49,7 +50,7 @@ sealed partial class App {
         using(var surface=new Surface("DashboardCheck",DW,DH)){
             IntPtr first=IntPtr.Zero;
             for(int n=0;n<25;n++){
-                dashLayout=LayoutIds[n%3];
+                dashLayout=LayoutIds[n%LayoutIds.Length];
                 PaintDash(surface.Image);
                 surface.Upload(true);
                 if(n==0)first=surface.TextureId;
@@ -63,7 +64,7 @@ sealed partial class App {
     void StartDashboard(){
         try{
             var api=OpenVR.Overlay;
-            DashCheck(api.CreateDashboardOverlay(SteamInput.Key+".settings","雀语输入法 · SparrowChat",ref dash,ref thumb));
+            DashCheck(api.CreateDashboardOverlay(SteamInput.Key+".settings",Options.InstanceName,ref dash,ref thumb));
             DashCheck(api.SetOverlayWidthInMeters(dash,1.95f));
             var closeFlag=api.SetOverlayFlag(dash,VROverlayFlags.EnableControlBarClose,true);
             Log("Dashboard close flag: "+closeFlag);
@@ -93,7 +94,7 @@ sealed partial class App {
         dash=thumb=0;dashVisible=false;dashMap=null;dashButtons.Clear();
     }
     void ResetDash(){
-        dashLayout=layout;dashMap=(int[])options.Buttons.Clone();
+        dashLayout=layout;dashEngine=options.ChineseEngine;dashMap=(int[])options.Buttons.Clone();
         notice="";dashDirty=true;
     }
     int DashHit(float x,float y)=>dashButtons.FindIndex(b=>b.Item1.Contains((int)x,DH-1-(int)y));
@@ -147,7 +148,12 @@ sealed partial class App {
         if(!PadMap.Valid(dashMap)){notice="请保留返回按键";return;}
         var next=options.ForTarget(options.Target);
         next.Buttons=(int[])dashMap.Clone();next.Layout=dashLayout;
+        if(dashEngine!=options.ChineseEngine && dashEngine==FullEngine && ModelStore.Location()==null){
+            notice="请先在电脑端键盘设置中下载完整语言模型";return;
+        }
+        next.ChineseEngine=dashEngine;
         try{next.Save();}catch{notice="无法保存，请检查电脑端";return;}
+        if(next.ChineseEngine!=options.ChineseEngine)SelectEngine(next.ChineseEngine);
         options=next;SetLayout(next.Layout);ResetDash();notice="已保存";
     }
     Bitmap PaintDash(Bitmap target=null){
@@ -163,19 +169,30 @@ sealed partial class App {
                 TextAt(g,text,x+w/2,y+h/2,w-20,26,on?Deep:Ice);
             }
             TextAt(g,"雀语输入法",152,61,250,37,Ice);
-            TextAt(g,"SparrowChat",381,63,208,25,Muted);
-            Button(719,25,432,74,"打开 SteamVR 按键绑定",OpenBindings,true);
+            TextAt(g,Options.PreviewBuild?"测试版":"SparrowChat",381,63,208,25,Muted);
+            if(Options.PreviewBuild)TextAt(g,"按下左摇杆显示或收起键盘",935,62,432,26,Mint);
+            else Button(719,25,432,74,"打开 SteamVR 按键绑定",OpenBindings,true);
             Pill(g,600,118,1100,2,1,Slate);
-            TextAt(g,"键盘布局",132,182,172,29,Ice);
+            TextAt(g,"键盘布局",132,163,172,29,Ice);
             for(int i=0;i<LayoutIds.Length;i++){
                 int id=LayoutIds[i];
-                Button(245+i*308,147,290,70,LayoutNames[i],()=>dashLayout=id,dashLayout==id);
+                Button(224+i*234,134,224,59,LayoutNames[i],()=>dashLayout=id,dashLayout==id);
             }
-            Pill(g,600,247,1100,2,1,Slate);
-            TextAt(g,"手柄按键",132,291,172,29,Ice);
+            TextAt(g,"输入引擎",132,239,172,29,Ice);
+            for(int i=0;i<EngineNames.Length;i++){
+                int engine=i;
+                Button(224+i*312,209,302,59,EngineNames[i],()=>dashEngine=engine,dashEngine==engine);
+            }
+            TextAt(g,dashEngine==FullEngine?"增强整句联想，语言模型可在电脑端下载":dashEngine==LightEngine?"内置基础词库，无需下载":"使用 Windows 微软拼音，不可用时自动切换到离线拼音（轻量版）",685,294,922,21,Muted);
+            Pill(g,600,321,1100,2,1,Slate);
+            TextAt(g,"手柄按键",132,351,172,29,Ice);
             for(int i=0;i<dashMap.Length;i++){
-                int n=i,x=44+i%2*564,y=330+i/2*72;
+                int n=i,x=44+i%2*564,y=380+i/2*72;
                 TextAt(g,PadMap.Buttons[i],x+96,y+30,192,24,Muted);
+                if(Options.PreviewBuild && i==5){
+                    TextAt(g,"显示 / 收起测试键盘",x+369,y+30,337,24,Mint);
+                    continue;
+                }
                 Button(x+201,y,337,60,PadMap.Names[PadMap.Index(dashMap[i])],()=>dashMap[n]=PadMap.Id((PadMap.Index(dashMap[n])+1)%PadMap.Names.Length));
             }
             TextAt(g,notice,345,673,600,24,Mint);

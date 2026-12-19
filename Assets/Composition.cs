@@ -6,7 +6,7 @@ using VRPinyin.Kuaizi;
 
 public sealed class Composition {
     sealed class Cell {
-        public string key,text;
+        public string key,text,anchor;
         public bool confirmed;
     }
     readonly List<Cell> cells=new List<Cell>();
@@ -118,8 +118,9 @@ public sealed class Composition {
         labels.Add(label);
         choices.Add(words);
     }
-    public void Type(string key){
-        var c=new Cell{key=key,text="…"};
+    public string RadialAnchor=>!editing && Cursor>0 && Pending(Cursor-1) && !cells[Cursor-1].confirmed?cells[Cursor-1].anchor:null;
+    public void Type(string key,string anchor=null){
+        var c=new Cell{key=key,text="…",anchor=anchor};
         Insert(c);
         Rebuild();
     }

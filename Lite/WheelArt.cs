@@ -52,28 +52,28 @@ sealed partial class App {
         if(wheelPress.Poll(now) || wheelArrow.NeedsPaint(now))wheelDirty=true;
         if(now>=boardPulseNext && boardPress.Poll(now)){
             boardPulseNext=now+.033f;
-            if(!HexLayout && boardPressMode==DirectPressMode)repaint=true;
+            if(ClickLayout && boardPressMode==DirectPressMode)repaint=true;
         }
     }
-    float BoardPressAt(int slot)=>!HexLayout && boardPressMode==DirectPressMode?boardPress.At(slot,Time):0;
+    float BoardPressAt(int slot)=>ClickLayout && boardPressMode==DirectPressMode?boardPress.At(slot,Time):0;
     const float SectorGap=4.5f,TurnPitch=62;
     static PointF Polar(double angle,float r)=>new PointF(260+r*(float)Math.Sin(angle),260-r*(float)Math.Cos(angle));
     // Use a single spiral for both edges of adjacent turns. Offset the radial cuts in
     // pixels, not degrees, so their inner and outer ends have the same separation.
-    static PointF Edge(double angle,float radius,float pitch,float t){
+    static PointF Edge(double angle,float radius,float pitch,float t,int slots){
         float r=radius+pitch*t;
         double trim=Math.Asin(SectorGap*.5/r);
-        return Polar(angle+t*(Math.PI*.25-trim*2),r);
+        return Polar(angle+t*(2*Math.PI/slots-trim*2),r);
     }
-    static GraphicsPath Slice(double angle,float radius,bool spiral){
+    static GraphicsPath Slice(double angle,float radius,bool spiral,int slots=8){
         const int steps=14;
         float pitch=spiral?TurnPitch/8:0;
         float half=spiral?(TurnPitch-SectorGap)*.5f:39;
         var points=new PointF[(steps+1)*2];
         for(int i=0;i<=steps;i++){
             float t=i/(float)steps-.5f;
-            points[i]=Edge(angle,radius+half,pitch,t);
-            points[points.Length-1-i]=Edge(angle,radius-half,pitch,t);
+            points[i]=Edge(angle,radius+half,pitch,t,slots);
+            points[points.Length-1-i]=Edge(angle,radius-half,pitch,t,slots);
         }
         var shape=new GraphicsPath();shape.AddPolygon(points);return shape;
     }
@@ -177,10 +177,7 @@ sealed partial class App {
                     TextAt(g,label.Substring(split),260,274,width,22,Deep);
                 }else TextAt(g,label,260,multi?260:276,width,Math.Min(multi?26:33,width/(label.Length+.25f)),Deep);
             }
-            if(wheelArrow.Paint(Time,out double theta))using(var mark=new SolidBrush(Ocean)){
-                float radius=inner+5;
-                g.FillPolygon(mark,new[]{Polar(theta,radius+(multi?3:6)),Polar(theta-.10,inner-6),Polar(theta+.10,inner-6)});
-            }
+            if(wheelArrow.Paint(Time,out double theta))DirectionArc(g,theta,inner);
         }
     }
 }

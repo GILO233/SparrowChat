@@ -55,26 +55,26 @@ sealed partial class App:Form {
     }
     App(){
         sendState=Emit;sendChat=text=>Chatbox.Send(text,options.OscPort);
-        Text="雀语输入法  ·  SparrowChat 0.58.1";Icon=BrandIcon(32);
+        Text=Options.InstanceName+" 0.59.0";Icon=BrandIcon(32);
         ClientSize=new Size(1000,620);FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;
         BackColor=Ink;ForeColor=Color.White;DoubleBuffered=true;KeyPreview=true;
         Font=new Font("Microsoft YaHei UI",10);
-        surfaces=new[]{board,panel,wheel,oldWheel,beam,dot};
+        surfaces=new[]{board,panel,wheel,oldWheel,beam,dot,rightWheel,rightPrevious};
         spiral.Reset();Arrange();
         timer.Interval=16;timer.Tick+=(s,e)=>{
             if(ticking || exiting || IsDisposed)return;
             ticking=true;
             try{Frame();Sample();MemoryTick();}finally{ticking=false;}
         };
-        tray.Icon=Icon;tray.Text="雀语输入法 · SparrowChat 0.58.1";
+        tray.Icon=Icon;tray.Text=Text;
         tray.DoubleClick+=(s,e)=>Settings();
         var menu=new ContextMenuStrip();
-        menu.Items.Add("设置",null,(s,e)=>Settings());
+        menu.Items.Add(Options.PreviewBuild?"测试版设置":"设置",null,(s,e)=>Settings());
         menu.Items.Add("测试键盘",null,(s,e)=>RestoreWindow());
         menu.Items.Add("聚焦语音接收窗",null,(s,e)=>RequestReceiver());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(link);menu.Items.Add(send);menu.Items.Add(record);
-        link.Click+=(s,e)=>{if(steam==null)Connect();else OpenBindings();};
+        link.Click+=(s,e)=>{if(steam==null)Connect();else if(!Options.PreviewBuild)OpenBindings();};
         send.Click+=(s,e)=>{osc=!osc;send.Checked=osc;if(!osc)Sync(false);repaint=true;};
         record.Click+=(s,e)=>ToggleRecording();
         menu.Items.Add(new ToolStripSeparator());
@@ -187,7 +187,7 @@ sealed partial class App:Form {
             steam=pending.GetAwaiter().GetResult();
             StopFeatures();
             for(int i=0;i<surfaces.Length;i++)surfaces[i].Connect((uint)(i==0?0:i+1));
-            link.Text="SteamVR 已连接 · 按键绑定";placed=false;hiddenSince=-1;timer.Interval=32;
+            link.Text=Options.PreviewBuild?"测试版 · 按下左摇杆显隐":"SteamVR 已连接 · 按键绑定";placed=false;hiddenSince=-1;timer.Interval=32;
             StartDashboard();
             Log("OpenVR connected");
             QueuePriorityPrompt();
@@ -204,7 +204,7 @@ sealed partial class App:Form {
         steam.Dispose();steam=null;
         if(awake)timeEndPeriod(1);
         if(!Visible){ReleaseKeyboard();SleepEngine();}else Compact(false);awake=false;link.Text="连接 SteamVR";timer.Interval=16;
-        held=leftTrigger=false;lastActions=0;ClearCode();grip=0;lastTap=-10;repeat.Stop();ResetStroke();
+        CancelLeft();held=leftTrigger=false;lastActions=0;ClearCode();grip=0;lastTap=-10;repeat.Stop();ResetStroke();
     }
     float nextMirror;
     Rectangle mirror;
@@ -219,7 +219,7 @@ sealed partial class App:Form {
         compact=value;
         if(value){
             foreach(var t in surfaces)t.DropTextures();
-            FinishWheel();wheelPage=-1;ClearTrace();underHover=Rectangle.Empty;
+            FinishWheel();ResetRadial();wheelPage=-1;ClearTrace();underHover=Rectangle.Empty;
         }
         repaint=redraw=true;
     }
@@ -241,7 +241,7 @@ sealed partial class App:Form {
             if(redraw || panelDirty){PaintPanel();Mirror(panelRect);}
             if(redraw || wheelDirty)UpdateWheel();
         }
-        AnimateWheel(Time);
+        AnimateWheel(Time);RenderRadial();
         redraw=wheelDirty=panelDirty=false;
         if(!mirror.IsEmpty && Time>=nextMirror){
             if(Visible)Invalidate(mirror);
@@ -300,7 +300,7 @@ sealed partial class App:Form {
             if(steam.Ready!=awake){
                 awake=steam.Ready;
                 if(awake)timeBeginPeriod(1);else timeEndPeriod(1);
-                held=leftTrigger=false;lastActions=0;ClearCode();grip=0;lastTap=-10;repeat.Stop();ResetStroke();
+                CancelLeft();held=leftTrigger=false;lastActions=0;ClearCode();grip=0;lastTap=-10;repeat.Stop();ResetStroke();
             }
             int interval=awake?11:steam.FastPoll?15:24;
             if(timer.Interval!=interval)timer.Interval=interval;
@@ -347,6 +347,7 @@ sealed partial class App:Form {
 
             panel.Draw(visible,fade);
             DrawWheels(visible && steam.Left.Valid && wheel.Width>0,fade);
+            DrawRadial(visible && steam.Right.Valid,fade);
             if(!steam.Visible && !Visible && fade<=0 && !steam.Requested)ParkKeyboard(Time);
             if(device && recovery.Active && visible && board.Submitted && panel.Submitted && (!steam.Left.Valid || wheel.Width<=0 || wheel.Submitted)){
                 recovery.Frame(Time);
@@ -365,7 +366,8 @@ sealed partial class App:Form {
             g.DrawImage(board.Image,boardRect);
         }
         if(e.ClipRectangle.IntersectsWith(panelRect))g.DrawImage(panel.Image,panelRect);
-        if(e.ClipRectangle.IntersectsWith(wheelRect))DrawWheelPreview(g);
+        if(e.ClipRectangle.IntersectsWith(wheelRect))DrawWheelPreview(g,wheelRect,wheel,oldWheel,wheelZoom,oldZoom,1);
+        if(radialVisible && e.ClipRectangle.IntersectsWith(rightRect))DrawWheelPreview(g,rightRect,rightWheel,rightPrevious,rightZoom,previousZoom,rightFade);
         if(monitor!=null){long elapsed=Stopwatch.GetTimestamp()-before;paintTicks+=elapsed;desktopTicks+=elapsed;}
     }
     static Vector2 Local(Point p,Rectangle r,Surface t)=>new Vector2((p.X-r.X)*t.Canvas.Width/(float)r.Width,(p.Y-r.Y)*t.Canvas.Height/(float)r.Height);
@@ -375,6 +377,11 @@ sealed partial class App:Form {
     }
     protected override void OnMouseDown(MouseEventArgs e){
         if(!DesktopInput || e.Button!=MouseButtons.Left)return;
+        if(radial!=null && rightRect.Contains(e.Location)){
+            var v=Local(e.Location,rightRect,rightWheel)-new Vector2(260);
+            if(v.Length()>=RightInner+12 && v.Length()<=RightOuter){RightGesture(Vector2.Normalize(new Vector2(v.X,-v.Y)));RightGesture(Vector2.Zero);Render();}
+            return;
+        }
         if(wheelRect.Contains(e.Location)){
             var p=Local(e.Location,wheelRect,wheel)-new Vector2(260);
             if(p.Length()>85){
@@ -404,7 +411,7 @@ sealed partial class App:Form {
             e.SuppressKeyPress=true;return;
         }
         if(e.KeyCode==Keys.Escape && activity!=""){StopFeatures();Tip("已取消");return;}
-        if(DesktopInput && e.KeyCode==Keys.Escape){doc.Dismiss();Change();}
+        if(DesktopInput && e.KeyCode==Keys.Escape)BackAction();
         base.OnKeyDown(e);
     }
     int VerifyMetrics(){
@@ -429,9 +436,9 @@ sealed partial class App:Form {
         }
         Log("Idle board, panel and wheel pixels "+used+" of "+all);
         pageAt=-1;
-        for(int k=0;k<5;k++){
-            if(k<3)SetLayout(LayoutIds[k]);
-            if(k>=3)Command(k==3?"英文":"数字");
+        for(int k=0;k<LayoutIds.Length+2;k++){
+            if(k<LayoutIds.Length)SetLayout(LayoutIds[k]);
+            if(k>=LayoutIds.Length)Command(k==LayoutIds.Length?"英文":"数字");
             pageAt=-1;repaint=redraw=true;Render();
             foreach(var surface in new[]{board,panel,wheel}){
                 var rect=surface.Region;
@@ -535,6 +542,49 @@ sealed partial class App:Form {
         using(var image=new Bitmap(Width,Height)){DrawToBitmap(image,new Rectangle(0,0,Width,Height));SnapshotImage(image,"verify.png");}
         return 0;
     }
+#if SPARROW_PREVIEW
+    delegate bool WindowVisitor(IntPtr window,IntPtr state);
+    [DllImport("user32.dll")] static extern bool EnumWindows(WindowVisitor visit,IntPtr state);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window,out uint pid);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr window,System.Text.StringBuilder text,int max);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern bool PostThreadMessage(uint thread,uint message,IntPtr w,IntPtr l);
+    static uint ReleaseThread(int pid){
+        uint thread=0;
+        var title=new System.Text.StringBuilder(128);
+        EnumWindows((window,state)=>{
+            uint id=GetWindowThreadProcessId(window,out uint owner);
+            if(owner!=pid || GetWindowText(window,title,title.Capacity)==0)return true;
+            if(!System.Text.RegularExpressions.Regex.IsMatch(title.ToString(),@"^雀语输入法 · SparrowChat \d+(\.\d+)+$"))return true;
+            thread=id;
+            return false;
+        },IntPtr.Zero);
+        return thread;
+    }
+    static bool ExitRelease(){
+        // A normal WM_CLOSE only hides the desktop keyboard. WM_QUIT ends
+        // RunTray's message loop and lets the existing using block dispose App.
+        const uint WM_QUIT=0x0012;
+        using(var self=Process.GetCurrentProcess()){
+            var clock=Stopwatch.StartNew();
+            do{
+                if(!System.Threading.Mutex.TryOpenExisting(@"Local\VRPinyinLite",out var gate))return true;
+                gate.Dispose();
+                var peers=Process.GetProcessesByName("SparrowChat");
+                try{
+                    foreach(var peer in peers){
+                        if(peer.Id==self.Id || peer.HasExited || peer.SessionId!=self.SessionId)continue;
+                        uint thread=ReleaseThread(peer.Id);
+                        if(thread==0 || peer.HasExited)continue;
+                        if(!PostThreadMessage(thread,WM_QUIT,IntPtr.Zero,IntPtr.Zero))return peer.HasExited;
+                        return peer.WaitForExit(5000);
+                    }
+                }finally{foreach(var peer in peers)peer.Dispose();}
+                System.Threading.Thread.Sleep(80);
+            }while(clock.ElapsedMilliseconds<2500);
+            return false;
+        }
+    }
+#endif
     [STAThread] static int Main(string[] args){
         try{
             // Set these before any System.Net initialization, including service point creation.
@@ -546,6 +596,7 @@ sealed partial class App:Form {
             if(Array.IndexOf(args,"-diagnose")>=0)return NetworkCheck.Run(false);
             if(Array.IndexOf(args,"-diagnose-public")>=0)return NetworkCheck.Run(true);
             if(Array.IndexOf(args,"-install")>=0 || Array.IndexOf(args,"-uninstall")>=0){
+                if(Options.PreviewBuild)return 2;
                 PrepareRuntime();return SteamInput.Install(Array.IndexOf(args,"-uninstall")>=0);
             }
             RestartGuard.Parse(args);
@@ -554,9 +605,19 @@ sealed partial class App:Form {
             if(verify && Array.IndexOf(args,"-snapshots")>=0)
                 snapshotDir=Directory.CreateDirectory(Path.Combine(Root,"TestResults","Images")).FullName;
             if(Array.IndexOf(args,"-verify-http")>=0)return VerifyHttp();
-            using(var gate=new System.Threading.Mutex(true,verify?null:"Local\\VRPinyinLite",out bool owner))
+            using(var gate=new System.Threading.Mutex(true,verify?null:Options.SingleInstance,out bool owner))
             {
                 if(!owner)return 0;
+#if SPARROW_PREVIEW
+                if(!verify){
+                    bool ready;
+                    try{ready=ExitRelease();}catch(Exception){ready=false;}
+                    if(!ready){
+                        MessageBox.Show("无法确认正式版已退出。请从托盘退出正式版后重新打开测试版。",Options.InstanceName,MessageBoxButtons.OK,MessageBoxIcon.Warning);
+                        return 1;
+                    }
+                }
+#endif
                 using(var app=new App()){
                     if(verify)app.sendState=_=>{};
                     if(Array.IndexOf(args,"-verify-recovery")>=0)return VerifyRecovery();
@@ -565,6 +626,7 @@ sealed partial class App:Form {
                     if(Array.IndexOf(args,"-verify-capture-retry")>=0)return VerifyCaptureRetry();
                     if(Array.IndexOf(args,"-verify-tray")>=0)return app.VerifyTray();
                     if(Array.IndexOf(args,"-verify-memory")>=0)return app.VerifyMemory();
+                    if(Array.IndexOf(args,"-verify-radial")>=0)return app.VerifyRadial();
                     if(verify)app.StartEngine(LightEngine);
                     if(Array.IndexOf(args,"-verify-engines")>=0)return app.VerifyEngines();
                     if(Array.IndexOf(args,"-verify-features")>=0)return app.VerifyFeatures();

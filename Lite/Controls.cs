@@ -6,8 +6,7 @@ static class PadMap {
     public static readonly string[] Names={"不绑定","返回 / 取消","切换布局","删除","按住优先指向预览","翻译","语音 / 结束","空格","发送","中英数字切换","，","？","复制文本框","粘贴到文本框"};
     public static readonly string[] Buttons={"右手 A","右手 B","右摇杆按下","左手 X","左手 Y","左摇杆按下"};
     public static int[] Default()=>new[]{Delete,Paste,Layout,Back,Copy,None};
-    public const int LeftTrigger=1<<6;
-    // Keep saved action IDs stable. Confirm is now a hardware-only action.
+    // Keep saved action IDs stable. Retire the old trigger-confirm action.
     public static int Index(int id)=>id==None?0:id-1;
     public static int Id(int index)=>index==0?None:index+1;
     public static int[] Upgrade(int[] map){
@@ -24,7 +23,7 @@ static class PadMap {
         return true;
     }
     public static int Actions(int[] map,int keys){
-        int result=(keys&LeftTrigger)!=0?1<<Confirm:0;
+        int result=0;
         for(int i=0;i<Buttons.Length;i++)if((keys & (1<<i))!=0 && map[i]!=None && map[i]!=Confirm)result|=1<<map[i];
         return result;
     }
@@ -32,9 +31,9 @@ static class PadMap {
 
 sealed partial class App {
     // Keep stored IDs stable for existing profiles, including ids 2 and 3.
-    static readonly int[] LayoutIds={2,0,3};
-    static readonly string[] LayoutNames={"筷字","蜂窝","双拼 · 小鹤"};
-    static int LayoutIndex(int id)=>id==2?0:id==3?2:1;
+    static readonly int[] LayoutIds={2,0,3,4};
+    static readonly string[] LayoutNames={"筷字","蜂窝 · 滑动","双拼 · 小鹤","蜂窝 · 摇杆"};
+    static int LayoutIndex(int id)=>id==2?0:id==3?2:id==4?3:1;
     static readonly string[] StandardTargets={"英语","日语","韩语","简体中文","繁体中文","法语","德语","西班牙语"};
     string[] targets=StandardTargets;
     bool choosingLanguage,choosingPhrases,waitForCenter;
@@ -59,6 +58,7 @@ sealed partial class App {
         OpenSubmenu(false,index);
     }
     void OpenSubmenu(bool phrases,int index){
+        CancelLeft();CloseRadial();
         choosingPhrases=phrases;
         languageWheel.Reset();languageWheel.SelectTool(index);
         choosingLanguage=!phrases;waitForCenter=steam!=null && steam.Left.Stick.LengthSquared()>.09f;
@@ -67,7 +67,7 @@ sealed partial class App {
     }
     void CloseSubmenu(){
         if(!Submenu)return;
-        choosingLanguage=choosingPhrases=waitForCenter=false;redraw=true;
+        CancelLeft();choosingLanguage=choosingPhrases=waitForCenter=false;redraw=true;
     }
     void TranslateTo(int index){
         string target=targets[index];
@@ -77,6 +77,7 @@ sealed partial class App {
     }
     void BackAction(){
         if(Submenu){CloseSubmenu();return;}
+        if(radial!=null){CloseRadial();return;}
         if(activity!=""){StopFeatures();Tip("已取消");return;}
         if(firstCode!=""){ClearCode();return;}
         if(drawing){ResetStroke();return;}
@@ -93,8 +94,7 @@ sealed partial class App {
     void DispatchPad(int actions,bool trigger,int keys=0){
         int pressed=actions&~lastActions;lastActions=actions;
         if(Has(pressed,PadMap.Back)){BackAction();return;}
-        if(waiting)return;
-        if(!trigger && !held && Has(pressed,PadMap.Confirm) && spiral.Pointing){Choose(spiral.Index,PadMap.LeftTrigger);return;}
+        if(waiting && !(RadialLayout && Has(pressed,PadMap.Delete)))return;
         if(Submenu){
             if(Has(pressed,PadMap.Translate))CloseSubmenu();
             return;

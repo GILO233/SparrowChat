@@ -54,5 +54,5 @@ sealed partial class App {
         }
         panelDirty=true;
     }
-    void ClearCode(){if(firstCode=="")return;firstCode="";tipUntil=0;panelDirty=true;}
+    void ClearCode(){CloseRadial();if(firstCode=="")return;firstCode="";tipUntil=0;panelDirty=true;}
 }

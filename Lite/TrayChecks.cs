@@ -65,7 +65,7 @@ sealed partial class App {
         var handle=Handle;
         long Private(){using(var p=Process.GetCurrentProcess())return p.PrivateMemorySize64/1048576;}
         long before=0,opened=0,closed=0;
-        bool Released()=>!board.Allocated && !panel.Allocated && !wheel.Allocated && !trace.Allocated && !oldWheel.Allocated;
+        bool Released()=>!board.Allocated && !panel.Allocated && !wheel.Allocated && !trace.Allocated && !oldWheel.Allocated && !rightWheel.Allocated && !rightPrevious.Allocated;
         Exception failure=null;
         BeginInvoke((Action)(()=>{
             try{

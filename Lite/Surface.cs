@@ -136,7 +136,7 @@ sealed partial class Surface : IDisposable {
     }
     public void DetachDashboard(){handle=0;Dispose();}
     public void Connect(uint order){
-        Check(OpenVR.Overlay.CreateOverlay("local.vrpinyin.lite."+Name,Name,ref handle));
+        Check(OpenVR.Overlay.CreateOverlay(SteamInput.Key+"."+Name,Name,ref handle));
         Check(OpenVR.Overlay.SetOverlaySortOrder(handle,order));
         if(GpuEligible)Check(OpenVR.Overlay.SetOverlayFlag(handle,VROverlayFlags.IsPremultiplied,!CpuPaint));
         Dirty=true;

@@ -7,8 +7,8 @@ using System.Threading.Tasks;
 
 sealed partial class App {
     const int WindowsEngine=0,LightEngine=1,FullEngine=2;
-    static readonly string[] EngineNames={"微软拼音（Windows）","万象 · 轻量版","万象 · 完整版"};
-    static readonly string[] EngineLabels={"微软拼音","轻量万象","完整万象"};
+    static readonly string[] EngineNames={"微软拼音（推荐）","离线拼音（轻量版）","离线拼音（完整版）"};
+    static readonly string[] EngineLabels={"微软拼音","离线拼音（轻量版）","离线拼音（完整版）"};
     int currentEngine=-1;
     event Action EngineChanged;
     string Engine=>rime==null?(currentEngine<0?"待机":"不可用"):rime.Ready?EngineLabels[currentEngine]:"启动中";
@@ -20,7 +20,7 @@ sealed partial class App {
         var models=selection==FullEngine?ModelStore.Location():null;
         if(selection==FullEngine && models==null){
             selection=LightEngine;
-            Tip("未安装完整模型，已切换到轻量万象");
+            Tip("未安装完整模型，已切换到离线拼音（轻量版）");
         }
         currentEngine=selection;
         rime=new RimeSession(RimeData,selection==WindowsEngine,selection==LightEngine,models){MeasureQueries=Surface.Recording};

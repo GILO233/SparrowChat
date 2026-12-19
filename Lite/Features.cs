@@ -96,7 +96,7 @@ sealed partial class App {
     void Feature(bool translate){
         if(scan!=null)return;
         if(Submenu){CloseSubmenu();return;}
-        if(firstCode!="")ClearCode();
+        ClearCode();
         if(!KeyboardOpen || waiting || drawing){Tip("请先打开键盘并完成输入");return;}
         if(translate)CommitDictation();
         if(systemInput!=null){FinishInput();return;}

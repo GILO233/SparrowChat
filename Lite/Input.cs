@@ -45,6 +45,7 @@ sealed partial class App {
     void Tip(string t){tip=t;tipUntil=Time+2;panelDirty=true;}
     bool continuing;
     void Change(bool continuation=false){
+        CancelLeft();
         continuing=continuation;
         CancelWork();
         resetRows=true;
@@ -64,11 +65,11 @@ sealed partial class App {
                 Log("Engine failure "+currentEngine+": "+(rime.Error??"incomplete candidate set"));
                 if(currentEngine!=LightEngine){
                     StartEngine(LightEngine);
-                    Tip("已自动切换到轻量万象");
+                    Tip("已自动切换到离线拼音（轻量版）");
                 }else{
                     rime.Dispose();rime=null;
                     waiting=false;resetRows=true;redraw=true;spiral.Rebind(Basic,continuing);
-                    Tip("轻量万象不可用，请在键盘设置中重试");
+                    Tip("离线拼音（轻量版）不可用，请在键盘设置中重试");
                 }
             }else if(waiting && answer!=null){
                 waiting=false;resetRows=true;spiral.Rebind(Basic,continuing);redraw=true;
@@ -86,14 +87,17 @@ sealed partial class App {
         SetLayout(LayoutIds[(LayoutIndex(layout)+1)%LayoutIds.Length]);
     }
     void SetLayout(int value){
-        ClearCode();ClearTrace();layout=LayoutIds[LayoutIndex(value)];slip.Hive=layout==0;pageAt=Time;ResetStroke();
+        CancelLeft();
+        ClearCode();ClearTrace();layout=LayoutIds[LayoutIndex(value)];slip.Hive=layout==0 || layout==4;pageAt=Time;ResetStroke();
     }
     Action<string> sendChat;
     void Command(string k){
         if(Submenu){CloseSubmenu();return;}
-        if(firstCode!=""){
+        if(RadialLayout && (k=="删" || k=="删字") && UndoRadial())return;
+        if(firstCode!="" || radial!=null){
+            bool eraseWord=radial!=null && radial.Complete;
             ClearCode();
-            if(k=="删" || k=="删字")return;
+            if((k=="删" || k=="删字") && !eraseWord)return;
         }
         switch(k){
             case "英文":case "数字":case "中文":
@@ -128,8 +132,9 @@ sealed partial class App {
         if(waiting || drawing || index<0 || index>=Count)return;
         if(choosingPhrases){UsePhrase(index);return;}
         if(choosingLanguage){TranslateTo(index);return;}
-        if(!Basic && firstCode!="")ClearCode();
+        if(!Basic)ClearCode();
         if(Basic){
+            if(index==5)CloseRadial();
             if(WheelPressPulse.Action(index)){wheelPress.Start(index,Time);wheelDirty=true;}
             if(index==5){VoicePress(source);return;}
             var k=tools[index];repeat.Start(HoldSource.Menu,k,Time);Command(k);
@@ -160,9 +165,9 @@ sealed partial class App {
                     Change();
                 }
             }else if(i>=0){
-                if(!HexLayout || KeyRepeat.CanRepeat(labels[i])){
+                if(ClickLayout || KeyRepeat.CanRepeat(labels[i])){
                     heldKey=i;
-                    if(!HexLayout)StartBoardPress(i);
+                    if(ClickLayout)StartBoardPress(i);
                     if(KeyRepeat.CanRepeat(labels[i])){repeat.Start(HoldSource.Board,labels[i],Time);Command(labels[i]);}
                 }else if(slip.Move(i)){CancelWork();typing.Edit(Time);drawing=true;Arrange();panelDirty=true;}
             }
@@ -172,10 +177,10 @@ sealed partial class App {
         }
         if(!down && held){
             int releaseMode=DirectPressMode;
-            bool direct=!HexLayout;
+            bool direct=ClickLayout;
             if(drawing && inside && slip.Complete){doc.Type(slip.Release());typing.Edit(Time);Change();}
             else if(heldKey>=0 && heldKey==i && !KeyRepeat.CanRepeat(labels[i])){
-                if(DoubleLayout)DoubleClickKey(labels[i]);else Command(labels[i]);
+                if(RadialLayout)BeginRadial(i);else if(DoubleLayout)DoubleClickKey(labels[i]);else Command(labels[i]);
             }
             ResetStroke();
             // A direct key leaves its hover intact on release, rather
@@ -242,8 +247,10 @@ sealed partial class App {
         var r=steam.Right;var l=steam.Left;var eye=steam.Eye;
         var forward=Tracking.Unit(new Vector3(steam.Forward.X,0,steam.Forward.Z));
         PlacePreview(eye+forward*.77f+Vector3.UnitY*.17f,eye);
+        if(r.Valid && (radial!=null || radialVisible))rightWheel.Place(r.Origin,eye,.32f);
         wheel.Place(l.Position+Vector3.UnitY*.13f,eye,.32f);
         if(!placed){board.Place(eye+forward*.56f-Vector3.UnitY*.12f,eye,.79f);placed=true;}
+        bool leftWasDown=leftTrigger;
         leftTrigger=l.Valid && l.Trigger>(leftTrigger?.35f:.65f);
         int keys=(r.Valid?((r.Primary?1:0)|(r.Secondary?2:0)|(r.Click?4:0)):0)|
             (l.Valid?((l.Primary?8:0)|(l.Secondary?16:0)|(l.Click?32:0)|(leftTrigger?64:0)):0);
@@ -260,7 +267,7 @@ sealed partial class App {
             if(mode!=0)lastTap=-10;
             grip=mode;gripAt=Time;origin=focus;start=board.Center;axis=ray;
             initialScale=scale;span=Math.Max(.06f,Vector3.Distance(r.Position,l.Position));
-            if(mode!=0){ResetStroke();repeat.Stop();}
+            if(mode!=0){CancelLeft();CancelRight();ResetStroke();repeat.Stop();}
         }
         if(mode!=0){
             var at=start+focus-origin;
@@ -274,12 +281,24 @@ sealed partial class App {
         }
         bool trigger=r.Trigger>(held?.35f:.65f);
         if(blockButtons){
+            CancelLeft();CancelRight();
             if(keys!=0 || trigger)return;
             lastActions=0;blockButtons=false;
         }
         int actions=PadMap.Actions(options.Buttons,keys);
-        if(!waiting && l.Valid)StepWheel(l.Stick.X,l.Stick.Y);
-        else if(!l.Valid)wheelArrow.Observe(0,0);
+        if(l.Valid && l.StickBound && !trigger && !held && (keys&63)==0){
+            if(!waiting)LeftGesture(l.Stick,leftTrigger && !leftWasDown);
+            else if(triggerSelection){
+                // Candidate generation may span the stick's return to centre.
+                if(l.Stick.LengthSquared()<.09f)triggerSelection=false;
+            }else CancelLeft();
+        }
+        else CancelLeft();
+        if(scan!=null)return;
+        if(radial!=null){
+            if(!r.Valid || !r.StickBound || trigger || held || (keys&63)!=0)CancelRight();
+            else RightGesture(r.Stick);
+        }
         DispatchPad(actions,trigger,keys);
         var p=r.Valid?BoardPoint(r.Position,r.Origin,r.Direction,DoubleLayout):Surface.Miss;
         Pointer(p,r.Valid?panel.Hit(r.Origin,r.Direction):Surface.Miss,trigger,Has(actions,PadMap.Preview));

@@ -37,10 +37,10 @@ sealed partial class App {
     static bool ShouldCloseDesktopSettings(bool wasRequested,bool requested,bool open)=>open && !wasRequested && requested;
     void Settings(){
         if(configuring)return;
-        StopFeatures();repeat.Stop();ResetStroke();configuring=true;
+        StopFeatures();CancelLeft();ClearCode();repeat.Stop();ResetStroke();configuring=true;
         try{
             using(var titleFont=new Font(Font.FontFamily,14,FontStyle.Bold))
-            using(var f=new Form{Text="SparrowChat  ·  设置",Font=Font,BackColor=Ink,ForeColor=Color.White,
+            using(var f=new Form{Text=Options.InstanceName+" · 设置",Font=Font,BackColor=Ink,ForeColor=Color.White,
                 StartPosition=FormStartPosition.CenterScreen,ClientSize=new Size(800,468),FormBorderStyle=FormBorderStyle.FixedDialog,
                 MaximizeBox=false,MinimizeBox=false,Icon=Icon})
             using(var token=new CancellationTokenSource()){
@@ -85,7 +85,7 @@ sealed partial class App {
                     return pick;
                 }
                 var side=new Panel{BackColor=Slate};side.SetBounds(0,0,166,468);f.Controls.Add(side);
-                Caption(side,"SparrowChat",16,19,145,Teal);
+                Caption(side,Options.PreviewBuild?"雀语 · 测试版":"SparrowChat",16,19,145,Teal);
                 var pages=new Panel[7];var tabs=new Button[7];
                 var hint=Caption(f,"",198,411,350,Muted);
                 int currentPage=0;
@@ -143,11 +143,11 @@ sealed partial class App {
                     bool installed=full && ModelStore.Location()!=null;
                     download.Visible=import.Visible=full && !installed;
                     modelHint.Width=full && !installed?318:566;
-                    modelHint.Text=full?(installed?"完整语法模型已安装，保存后启用。":"语法模型约 366 MiB，需先安装。"):
+                    modelHint.Text=full?(installed?"完整语言模型已安装，保存后启用整句联想增强。":"增强整句联想，需下载约 366 MiB。"):
                         enginePick.SelectedIndex==LightEngine?"随程序提供，使用基础词库进行离线组句。":
                         currentEngine==LightEngine && options.ChineseEngine==WindowsEngine ?
-                        "微软拼音不可用，当前使用轻量万象。保存可重试。":
-                        "使用 Windows 拼音转换，不可用时自动切换到轻量万象。";
+                        "微软拼音不可用，当前使用离线拼音（轻量版）。保存可重试。":
+                        "使用 Windows 拼音转换，不可用时自动切换到离线拼音（轻量版）。";
                 }
                 enginePick.SelectedIndexChanged+=(s,e)=>EngineView();
                 EngineView();
@@ -168,6 +168,10 @@ sealed partial class App {
                     int x=i%2*298,y=48+i/2*79;
                     mappings[i]=Pick(pages[3],PadMap.Buttons[i],PadMap.Names,PadMap.Index(options.Buttons[i]),x,y);
                 }
+                if(Options.PreviewBuild){
+                    mappings[5].Items[0]="显示 / 收起测试键盘";
+                    mappings[5].SelectedIndex=0;mappings[5].Enabled=false;
+                }
                 var defaults=ButtonAt(pages[3],"恢复默认按键",298,315,268);
                 defaults.Click+=(s,e)=>{
                     var standard=PadMap.Default();
@@ -180,7 +184,10 @@ sealed partial class App {
                     foreach(string line in lines){Caption(help,line,0,helpY,536,Color.White);helpY+=24;}
                     helpY+=7;
                 }
-                Section("绑定键盘快捷键",
+                if(Options.PreviewBuild)Section("测试版快捷键",
+                    "按下左摇杆显示或收起测试键盘，拨动摇杆选词。",
+                    "测试版不加入自启动，退出后仍可使用正式版的快捷键。");
+                else Section("绑定键盘快捷键",
                     "在 SteamVR 仪表盘打开「雀语输入法」，点击「打开 SteamVR 按键绑定」，",
                     "为「显示或隐藏键盘」绑定按键。",
                     "首次连接 SteamVR 后，雀语会自动加入 SteamVR 启动项。");
@@ -189,8 +196,10 @@ sealed partial class App {
                     "双击右手柄的握柄键，键盘会回到右手边并恢复默认大小。");
                 Section("输入与选词",
                     "右手柄离键盘较远时用射线指向按键，贴近时自动切换为触摸模式。",
-                    "筷字和蜂窝：按住右扳机滑动，松开完成一个音节。小鹤双拼：逐键点击。",
-                    "拨动左摇杆选词，按左扳机确认。点击预览文字可移动光标，重新选词。");
+                    "筷字与蜂窝滑动按住右扳机滑动。小鹤双拼逐键点击。",
+                    "蜂窝摇杆点首键后用右摇杆续拼，退格逐级返回。",
+                    "左摇杆回中确认。按左扳机后可继续拨动并用扳机确认，回中不重复选择。",
+                    "点击预览文字可移动光标。");
                 Caption(help,"数字键盘也能做简单计算。输入算式后按 =，例如 12+3 会替换为 15。",0,helpY-7,536,Color.White);
                 var guide=new Panel();guide.SetBounds(0,44,570,334);pages[5].Controls.Add(guide);
                 var basics=ButtonAt(pages[5],"使用说明",294,0,126);
@@ -380,7 +389,7 @@ sealed partial class App {
                 ShowKeys();
                 void Toggle(){
 
-                    note.Text=new[]{"按住语音键或左扳机听写，松开结束。","按一次开始，再按一次结束。","停顿后等待最终文字；也可以再按一次结束。"}[trigger.SelectedIndex];
+                    note.Text=new[]{"按住语音键或持续推向话筒，松开结束。","按一次开始，再按一次结束。","停顿后等待最终文字；也可以再按一次结束。"}[trigger.SelectedIndex];
                     api.Visible=apiMode();third.Visible=mode.SelectedIndex==2;
                     if(currentPage==2)hint.Text=apiMode()?"密钥明文保存，修改地址将清空密钥框。":"";
                     windows.Visible=note.Visible=mode.SelectedIndex==0;
@@ -463,7 +472,7 @@ sealed partial class App {
                 var cancel=ButtonAt(f,"取消",558,409,96);cancel.DialogResult=DialogResult.Cancel;
                 var ok=ButtonAt(f,"保存",670,409,96);ok.BackColor=Teal;ok.ForeColor=Ink;
                 void ModelHelp(string reason){
-                    using(var dialog=new Form{Text="万象 · 手动安装",Font=f.Font,BackColor=Ink,ForeColor=Color.White,
+                    using(var dialog=new Form{Text="离线拼音 · 手动安装",Font=f.Font,BackColor=Ink,ForeColor=Color.White,
                         ClientSize=new Size(700,328),StartPosition=FormStartPosition.CenterParent,
                         FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false,ShowInTaskbar=false}){
                         Caption(dialog,reason,18,10,660,Color.White);
@@ -515,7 +524,7 @@ sealed partial class App {
                 }
                 download.Click+=(s,e)=>InstallModel(null);
                 import.Click+=(s,e)=>{
-                    using(var picker=new OpenFileDialog{Title="选择万象简体 LTS 语法模型",Filter="万象语法模型 (*.gram)|*.gram",FileName=ModelStore.Name})
+                    using(var picker=new OpenFileDialog{Title="选择简体中文语言模型",Filter="语言模型 (*.gram)|*.gram",FileName=ModelStore.Name})
                         if(picker.ShowDialog(f)==DialogResult.OK)InstallModel(picker.FileName);
                 };
                 f.CancelButton=cancel;f.AcceptButton=ok;

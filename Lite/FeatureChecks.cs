@@ -304,16 +304,23 @@ sealed partial class App {
         options.Buttons[0]=PadMap.Voice;
         Opacity=0;ShowInTaskbar=false;Show();
         var sent=new System.Collections.Generic.List<int>();
-        foreach(int key in new[]{1,64}){
+        foreach(int key in new[]{1,StickVoice}){
             lastActions=0;spiral.SelectTool(5);
-            DispatchPad(PadMap.Actions(options.Buttons,key),false,key);
+            if(key==StickVoice){
+                LeftGesture(System.Numerics.Vector2.Zero);
+                LeftGesture(new System.Numerics.Vector2(-1,-1));
+                micSince=Time-.3f;
+                LeftGesture(new System.Numerics.Vector2(-1,-1));
+            }else DispatchPad(PadMap.Actions(options.Buttons,key),false,key);
             if(systemInput==null || voiceSource!=key)throw new Exception("Hold source "+key);
             sent.Clear();
             externalVoice=new VoiceShortcut(Keys.F2,VoiceTrigger.Hold,keys=>{sent.AddRange(keys);return keys.Length;});
             externalVoice.Start();spiral.SelectTool(2);
             CheckVoiceRelease(key);
             if(sent.Count!=1 || finishingInput)throw new Exception("Premature key up");
-            CheckVoiceRelease(key==8?64:8);CheckVoiceRelease(0);
+            if(key==StickVoice)LeftGesture(System.Numerics.Vector2.Zero);
+            else CheckVoiceRelease(8);
+            CheckVoiceRelease(0);
             if(!finishingInput || voiceSource!=0 || string.Join(",",sent)!="113,-113")
                 throw new Exception("Physical button release");
             systemInput.Text="松手结果";
@@ -330,6 +337,19 @@ sealed partial class App {
         Log("Direct voice, wheel hold, physical release, delayed text and toggle passed (simulated)");
     }
     static void VerifyRegistration(){
+        var manifest=System.IO.Path.Combine(Root,"keyboard.vrmanifest");
+        if(Options.PreviewBuild ? System.IO.File.Exists(manifest) : !System.IO.File.ReadAllText(manifest).Contains(SteamInput.Key))
+            throw new Exception("Unexpected SteamVR app registration manifest");
+        var data=System.IO.Path.Combine(Data,"SteamVR");
+        var actions=System.IO.File.ReadAllText(System.IO.Path.Combine(data,"actions.json"));
+        var touch=System.IO.File.ReadAllText(System.IO.Path.Combine(data,"touch.json"));
+        if(!actions.Contains(SteamInput.TogglePath) ||
+           touch.Contains(SteamInput.TogglePath)!=Options.PreviewBuild)
+            throw new Exception("Wrong build input manifest");
+        if(Options.PreviewBuild && (SteamInput.Key=="local.vrpinyin.lite" || Options.SingleInstance==@"Local\VRPinyinLite"
+            || actions.Contains("/actions/global/in/toggle") || SteamInput.Install(true)!=2 || SteamInput.Install(false)!=2))
+            throw new Exception("Preview identity or registration");
+        Log("Build isolation passed "+SteamInput.Key+" "+SteamInput.TogglePath);
         foreach(bool initial in new[]{false,true}){
             bool auto=initial;
             int adds=0,removes=0;
@@ -354,7 +374,7 @@ sealed partial class App {
             var path=Path.Combine(dir,"options.json");
             File.WriteAllText(path,"{broken");
             var defaults=Options.Load(path,out string warning);
-            if(warning==null || defaults.OscPort!=9000 || defaults.Layout!=0 ||
+            if(warning==null || defaults.OscPort!=9000 || defaults.Layout!=Options.RadialLayoutId ||
                 Directory.GetFiles(dir,"options.json.invalid-*").Length!=1 ||
                 Options.Load(path,out warning).OscPort!=9000 || warning!=null)throw new Exception("Broken settings recovery");
             foreach(int n in new[]{0,-1,1,9000,9100,65535,65536}){
@@ -410,7 +430,7 @@ sealed partial class App {
         }
         var bindings=PadMap.Upgrade(new[]{4,14,3,2,13,0,1});
         if(!bindings.SequenceEqual(new[]{4,14,3,2,13,0}) || !bindings.SequenceEqual(PadMap.Default()) ||
-           PadMap.Actions(bindings,64)!=(1<<PadMap.Confirm) || Has(PadMap.Actions(bindings,63),PadMap.Confirm))
+           PadMap.Actions(bindings,64)!=0 || Has(PadMap.Actions(bindings,63),PadMap.Confirm))
             throw new Exception("Fixed trigger");
         for(int i=0;i<PadMap.Names.Length;i++)
             if(PadMap.Id(i)==PadMap.Confirm || PadMap.Index(PadMap.Id(i))!=i)throw new Exception("Selectable actions");
@@ -508,7 +528,7 @@ sealed partial class App {
             if(!Task.Run(()=>TestSpeech(o,samples,CancellationToken.None,http)).Result.Contains("世界"))throw new Exception("ASR test");
             Log("Speech test: silence skipped and GLM mock passed");
         }
-        foreach(int i in LayoutIds){SetLayout(i);if(layout!=i || slip.Hive!=(i==0))throw new Exception("Layout");}
+        foreach(int i in LayoutIds){SetLayout(i);if(layout!=i || slip.Hive!=(i==0 || i==4))throw new Exception("Layout");}
         Log("Live replacement, cancel, audio segmentation, independent keys and GLM endpoints passed");
         return 0;
     }

@@ -1,9 +1,9 @@
 using System;
 sealed partial class App {
     void VerifyHoneycombContinuity(){
-        if(new Options().Layout!=Options.HoneycombLayout || new Options{Layout=-1}.Upgrade().Layout!=Options.HoneycombLayout)
+        if(new Options().Layout!=Options.RadialLayoutId || new Options{Layout=-1}.Upgrade().Layout!=Options.HoneycombLayout)
             throw new Exception("Honeycomb default layout");
-        foreach(int saved in new[]{0,2,3})
+        foreach(int saved in new[]{0,2,3,4})
             if(Options.Decode(Options.Encode(new Options{Layout=saved})).Upgrade().Layout!=saved)
                 throw new Exception("Explicit keyboard preference");
         SetLayout(Options.HoneycombLayout);
@@ -18,7 +18,7 @@ sealed partial class App {
             throw new Exception("Prior O coordinate must hit DUO");
         drawing=false;ResetStroke();
         VerifyHiveRingPaths();
-        Log("Honeycomb default, saved layout choices and D-U-O via actual keyboard hit path passed");
+        Log("Radial default, saved layout choices and D-U-O via actual keyboard hit path passed");
     }
     void VerifyHiveRingPaths(){
         int pages=0,adjacent=0,outer=0;

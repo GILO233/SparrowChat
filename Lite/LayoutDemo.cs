@@ -32,12 +32,49 @@ sealed partial class App {
             for(int i=0;i<Slip.Count;i++)if(model.Label(i)==key)return i;
             return -1;
         }
+        void DrawStickDemo(Graphics g){
+            float t=TestTime??(float)(elapsed.Elapsed.TotalSeconds%6);
+            model.Reset();model.Hive=true;
+            for(int i=0;i<Slip.Count;i++){
+                var text=i==28?" ":model.Label(i);
+                if(text==null)continue;
+                model.Position(i,true,false,out float x,out float y);
+                if(i==28){x=3.5f;y=-.75f*.8660254f;}
+                x=177+x*31;y=82-y*31;
+                bool tap=text=="h" && t<1.3f;
+                using(var path=Honey(x,y,16.8f))
+                using(var fill=new SolidBrush(tap && t>.75f?Mint:Ice))g.FillPath(fill,path);
+                TextAt(g,text,x,y,30,14,Deep);
+                if(tap){
+                    float r=27-11*Math.Min(1,t/.75f);
+                    using(var pen=new Pen(Teal,2))g.DrawEllipse(pen,x-r,y-r,2*r,2*r);
+                }
+            }
+            TextAt(g,t<1.3f?"点击 h":t<3.1f?"右摇杆选 a，松开":t<5?"右摇杆选 hao，松开":"完成 hao",177,163,338,19,Mint);
+            if(t<1.3f || t>=5){TextAt(g,t<1.3f?"蜂窝 · 摇杆":"好",455,100,180,24,Ice);return;}
+            var page=RadialPage.For("h");
+            if(t>=3.1f)page=page.Next[Array.IndexOf(page.Labels,"a")];
+            int active=Array.IndexOf(page.Labels,t<3.1f?"a":"hao");
+            float phase=t<3.1f?(t-1.3f)/1.8f:(t-3.1f)/1.9f;
+            float reach=Math.Min(1,Math.Min(phase*3,(1-phase)*5));
+            bool pointing=reach>.55f;
+            var state=g.Save();g.TranslateTransform(455,100);g.ScaleTransform(.48f,.48f);g.TranslateTransform(-260,-260);
+            for(int i=0;i<page.Count;i++){
+                using(var path=RightSlice(page,i))
+                using(var b=new SolidBrush(pointing && i==active?Mint:Ice))g.FillPath(b,path);
+                var p=RightLabel(page,i,out float width);TextAt(g,page.Labels[i],p.X,p.Y,width,Math.Min(38,1.7f*width/page.Labels[i].Length),Deep);
+            }
+            TextAt(g,pointing?(page.Next[active]?.Prefix??page.Words[active]):page.Prefix,260,260,180,38,Mint);
+            DirectionArc(g,page.Angle(active),38+(RightInner-38)*reach);
+            g.Restore(state);
+        }
         protected override void OnPaint(PaintEventArgs e){
             var g=e.Graphics;
             g.SmoothingMode=SmoothingMode.AntiAlias;
             g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
             g.ScaleTransform(Width/566f,Height/204f);
             Pill(g,283,102,566,204,16,Deep);
+            if(id==4){DrawStickDemo(g);return;}
             bool two=id==3,hive=id==0;
             const float press=1.1f,reachA=3.1f,reachHao=5.2f,release=6.1f;
             float t=TestTime??(float)(elapsed.Elapsed.TotalSeconds%(two?5.6:7.3));
@@ -51,7 +88,7 @@ sealed partial class App {
             string step=two?new[]{"点击 H","点击 C（ao）","两次点击","好"}[stage]:
                 stage==0?"瞄准 h":stage==1?(t<2?"按下右扳机":"滑向 a"):
                 stage==2?(t<4?"选中 a":"滑向 hao"):stage==3?"选中 hao":"松开得到 hao";
-            TextAt(g,two?"双拼 · 点按":hive?"蜂窝 · 滑行":"筷字 · 滑行",462,38,190,16,Mint);
+            TextAt(g,two?"双拼 · 点按":hive?"蜂窝 · 滑动":"筷字 · 滑行",462,38,190,16,Mint);
             TextAt(g,step,462,82,193,22,Ice);
             if(two){
                 TextAt(g,new[]{"先点声母","再点韵母","两键组成 hao","从候选中选字"}[stage],462,124,195,16,Muted);

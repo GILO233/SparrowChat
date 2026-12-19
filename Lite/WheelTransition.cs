@@ -29,17 +29,21 @@ sealed partial class App {
     }
     void AnimateWheel(float now){
         if(wheelStart<0)return;
-        float u=Math.Max(0,(now-wheelStart)/WheelDuration);
-        if(u>=1)FinishWheel();
+        if(WheelBlend(now,wheelStart,wheel,oldWheel,out wheelZoom,out oldZoom))wheelStart=-1;
+        Mirror(wheelRect);
+    }
+    static bool WheelBlend(float now,float start,Surface current,Surface previous,out float zoom,out float priorZoom){
+        float u=Math.Max(0,(now-start)/WheelDuration);
+        if(u>=1){zoom=priorZoom=current.Opacity=1;previous.Opacity=0;return true;}
         else{
             float ease=1-(1-u)*(1-u)*(1-u);
             float blend=u*u*(3-2*u);
-            wheelZoom=.94f+.06f*ease;
-            oldZoom=1-.045f*blend;
-            wheel.Opacity=Math.Min(1,blend*1.6f);
-            oldWheel.Opacity=Math.Min(1,(1-blend)*1.25f);
+            zoom=.94f+.06f*ease;
+            priorZoom=1-.045f*blend;
+            current.Opacity=Math.Min(1,blend*1.6f);
+            previous.Opacity=Math.Min(1,(1-blend)*1.25f);
         }
-        Mirror(wheelRect);
+        return false;
     }
     void VerifyWheelTransition(){
         Render();FinishWheel();
@@ -75,17 +79,17 @@ sealed partial class App {
         wheel.Draw(visible,fade);
         oldWheel.Draw(visible && wheelStart>=0,fade);
     }
-    void DrawWheelPreview(Graphics g){
-        if(wheelStart<0){g.DrawImage(wheel.Image,wheelRect);return;}
+    void DrawWheelPreview(Graphics g,Rectangle rect,Surface current,Surface previous,float zoomNow,float zoomBefore,float fade){
+        if(current.Opacity==1 && previous.Opacity==0 && fade==1){g.DrawImage(current.Image,rect);return;}
         void Layer(Surface surface,float zoom){
             if(surface.Opacity<=0)return;
-            int inset=(int)Math.Round(wheelRect.Width*(1-zoom)*.5f);
-            var area=Rectangle.Inflate(wheelRect,-inset,-inset);
+            int inset=(int)Math.Round(rect.Width*(1-zoom)*.5f);
+            var area=Rectangle.Inflate(rect,-inset,-inset);
             using(var attr=new ImageAttributes()){
-                attr.SetColorMatrix(new ColorMatrix{Matrix33=surface.Opacity});
+                attr.SetColorMatrix(new ColorMatrix{Matrix33=surface.Opacity*fade});
                 g.DrawImage(surface.Image,area,0,0,surface.Image.Width,surface.Image.Height,GraphicsUnit.Pixel,attr);
             }
         }
-        Layer(wheel,wheelZoom);Layer(oldWheel,oldZoom);
+        Layer(current,zoomNow);Layer(previous,zoomBefore);
     }
 }

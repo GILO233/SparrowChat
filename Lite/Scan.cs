@@ -146,7 +146,7 @@ sealed partial class App {
         var cfg=options.Vision?options.ForVision():options;
         if(string.IsNullOrWhiteSpace(cfg.Key) || string.IsNullOrWhiteSpace(cfg.Chat)){Tip(options.Vision?"请先设置拍照翻译 API 和模型":"请先设置翻译 API 和模型");return;}
         try{cfg.Endpoint(false);}catch{Tip("请检查翻译 API 地址");return;}
-        repeat.Stop();ResetStroke();Sync(false);
+        repeat.Stop();ClearCode();ResetStroke();Sync(false);
         scan=new ScanSession{vision=options.Vision};
         var ct=scan.lifetime.Token;
         scan.languages=options.Vision?Task.FromResult(new string[0]):installedOcr==null?Task.Run(OcrLanguages,ct):Task.FromResult(installedOcr);

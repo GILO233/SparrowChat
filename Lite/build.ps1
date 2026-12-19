@@ -1,4 +1,4 @@
-param([ValidateSet('BuildLite','BuildLiteNext','Both','BuildRelease')][string]$Destination='BuildLite')
+﻿param([ValidateSet('BuildLite','BuildLiteNext','Both','BuildRelease')][string]$Destination='BuildLite')
 $ErrorActionPreference='Stop'
 Set-Location "$PSScriptRoot/.."
 $out="$pwd/obj/Lite"
@@ -11,7 +11,8 @@ $glide=(Get-ChildItem Assets/Kuaizi/*.cs).FullName
 dotnet $csc /nologo /optimize /target:library /out:"$out/SparrowGlide.dll" $refs $glide
 if($LASTEXITCODE){throw 'Glide library compile failed'}
 $files=(Get-ChildItem Lite/*.cs,Assets/Chatbox.cs,Assets/Composition.cs,Assets/RimeSession.cs,Assets/OpenVR/openvr_api.cs).FullName
-dotnet $csc /nologo /optimize /unsafe /platform:x64 /target:winexe /win32icon:Lite/SparrowChat.ico /resource:Lite/SparrowChat.ico,SparrowChat.ico /out:"$out/SparrowChat.exe" /r:"$out/SparrowGlide.dll" $refs $files
+$flavor=if($Destination -eq 'BuildRelease'){'/define:SPARROW_RELEASE'}else{'/define:SPARROW_PREVIEW'}
+dotnet $csc $flavor /nologo /optimize /unsafe /platform:x64 /target:winexe /win32icon:Lite/SparrowChat.ico /resource:Lite/SparrowChat.ico,SparrowChat.ico /out:"$out/SparrowChat.exe" /r:"$out/SparrowGlide.dll" $refs $files
 if($LASTEXITCODE){throw 'Compile failed'}
 dotnet $csc /nologo /optimize /unsafe /platform:x64 /target:exe /out:"$out/PinyinMetrics.exe" $refs Lite/Monitor/Record.cs
 if($LASTEXITCODE){throw 'Monitor compile failed'}
@@ -44,8 +45,38 @@ foreach($dirName in $targets){
     [IO.File]::WriteAllText("$engine/build/vrwl.schema.yaml",$light,[Text.UTF8Encoding]::new($false))
     Copy-Item "$out/WindowsPinyin.exe" $engine
     if($dirName -eq 'BuildRelease' -and ((Test-Path "$engine/*.gram") -or (Test-Path "$target/Data/Ice"))){throw 'Use a clean release directory'}
-    Copy-Item Lite/CheckNetwork.cmd,Lite/keyboard.vrmanifest,Assets/Plugins/x86_64/openvr_api.dll,Assets/StreamingAssets/OpenVR-LICENSE.txt $target
-    Copy-Item Lite/actions.json,Lite/touch.json,Lite/TabIcon.png "$target/Data/SteamVR"
+    Copy-Item Lite/CheckNetwork.cmd,Assets/Plugins/x86_64/openvr_api.dll,Assets/StreamingAssets/OpenVR-LICENSE.txt $target
+    Copy-Item Lite/TabIcon.png "$target/Data/SteamVR"
+    if($dirName -eq 'BuildRelease'){
+        Copy-Item Lite/keyboard.vrmanifest $target
+        Copy-Item Lite/actions.json,Lite/touch.json "$target/Data/SteamVR"
+    }else{
+        # A separate session-only overlay. Keep the wake action away from the movement axes.
+        $utf8=[Text.UTF8Encoding]::new($false)
+        # Discard only the generated preview manifest from pre-isolation test builds.
+        $stale=Join-Path $target 'keyboard.vrmanifest'
+        if(Test-Path -LiteralPath $stale){
+            $previous=Get-Content -LiteralPath $stale -Raw -Encoding UTF8 | ConvertFrom-Json
+            if($previous.applications.Count -ne 1 -or $previous.applications[0].app_key -ne 'local.sparrowchat.preview'){
+                throw "Unexpected application manifest in preview directory: $stale"
+            }
+            Remove-Item -LiteralPath $stale
+        }
+        $actions=Get-Content Lite/actions.json -Raw -Encoding UTF8 | ConvertFrom-Json
+        $actions.actions=@($actions.actions | Where-Object { $_.name -ne '/actions/typing/in/leftclick' })
+        foreach($entry in $actions.localization){$entry.PSObject.Properties.Remove('/actions/typing/in/leftclick')}
+        $actionsJson=($actions|ConvertTo-Json -Depth 16).Replace('/actions/global/in/toggle','/actions/global/in/leftclick')
+        $touch=Get-Content Lite/touch.json -Raw -Encoding UTF8 | ConvertFrom-Json
+        $touch.name='SparrowChat Preview Touch'
+        $touch.description='Press the left stick to toggle the preview keyboard'
+        $stick=$touch.bindings.'/actions/typing'.sources | Where-Object {$_.path -eq '/user/hand/left/input/joystick'}
+        $stick.inputs.PSObject.Properties.Remove('click')
+        $touch.bindings.'/actions/global'.sources=@(@{
+            path=$stick.path;mode='button';inputs=@{click=@{output='/actions/global/in/leftclick'}}
+        })
+        [IO.File]::WriteAllText("$target/Data/SteamVR/actions.json",$actionsJson,$utf8)
+        [IO.File]::WriteAllText("$target/Data/SteamVR/touch.json",($touch|ConvertTo-Json -Depth 16),$utf8)
+    }
     foreach($file in 'SparrowGlide.dll','PinyinMetrics.exe','PinyinD3D.dll','SparrowOcr.dll','SparrowChat.exe'){
         Copy-Item -LiteralPath "$out/$file" -Destination $target
     }

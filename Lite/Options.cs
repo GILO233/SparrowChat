@@ -9,8 +9,8 @@ public sealed class Options {
     public bool Cloud,Typing=true,ShareInput;
     public string VoiceUrl="https://api.openai.com/v1",VoiceKey="";
     public decimal Temperature=0.3m;
-    internal const int HoneycombLayout=0;
-    public int Layout=HoneycombLayout,Version=4,ChineseEngine;
+    internal const int HoneycombLayout=0,RadialLayoutId=4;
+    public int Layout=RadialLayoutId,Version=4,ChineseEngine;
     public bool Vision,CopyPhrase;
     public string[] Phrases=new string[8];
     public string VisionModel="",VisionUrl="https://api.openai.com/v1",VisionKey="";
@@ -54,7 +54,7 @@ public sealed class Options {
         if(Phrases==null || Phrases.Length!=8)Array.Resize(ref Phrases,8);
         if(OscPort<1 || OscPort>65535)OscPort=Chatbox.DefaultPort;
         if(ChineseEngine<0 || ChineseEngine>2)ChineseEngine=0;
-        if(Layout!=2 && Layout!=3)Layout=HoneycombLayout;
+        if(Layout!=2 && Layout!=3 && Layout!=4)Layout=HoneycombLayout;
         if(string.IsNullOrWhiteSpace(ScanLanguage))ScanLanguage="en-US";
         if(string.IsNullOrWhiteSpace(ScanTarget))ScanTarget="简体中文";
         if(Version<2){
@@ -69,7 +69,14 @@ public sealed class Options {
         if(ThirdParty)Cloud=false;
         return this;
     }
-    static string FileName=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"VRPinyinLite","options.json");
+#if SPARROW_PREVIEW
+    internal static readonly bool PreviewBuild=true;
+#else
+    internal static readonly bool PreviewBuild=false;
+#endif
+    internal static string InstanceName=>PreviewBuild?"雀语输入法 · 测试版":"雀语输入法 · SparrowChat";
+    internal static string SingleInstance=>PreviewBuild?@"Local\SparrowChatPreview":@"Local\VRPinyinLite";
+    static string FileName=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"VRPinyinLite",PreviewBuild?"options-radial.json":"options.json");
     public static byte[] Encode(Options o){
         using(var b=new MemoryStream()){
             new DataContractJsonSerializer(typeof(Options)).WriteObject(b,o);
@@ -81,7 +88,21 @@ public sealed class Options {
             return (Options)new DataContractJsonSerializer(typeof(Options)).ReadObject(b);
     }
     public static Options Load()=>Load(FileName,out _);
-    public static Options Startup(out string warning)=>Load(FileName,out warning);
+    public static Options Startup(out string warning){
+        if(!PreviewBuild)return Load(FileName,out warning);
+        warning=null;
+        Options copy;
+        if(File.Exists(FileName))copy=Load(FileName,out warning);
+        else{
+            try{copy=ReadProfile(Path.Combine(Path.GetDirectoryName(FileName),"options.json"));}
+            catch(Exception){copy=new Options();warning="测试版已使用默认设置，正式版配置未修改。";}
+            copy.Layout=RadialLayoutId;
+        }
+        if(copy.Buttons[5]==PadMap.Back && Array.IndexOf(copy.Buttons,PadMap.Back)==5)
+            copy.Buttons[3]=PadMap.Back;
+        copy.Buttons[5]=PadMap.None;
+        return copy;
+    }
     internal static Options Load(string path,out string warning){
         warning=null;
         try{return ReadProfile(path);}

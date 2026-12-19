@@ -81,7 +81,7 @@ sealed partial class App {
         double ms=1000.0/Stopwatch.Frequency;
         try{
             monitor.StandardInput.WriteLine(string.Format(CultureInfo.InvariantCulture,"{0},{1},{2},{3},{4},{5},{6},{7},{8},{9},{10},{11},{12},{13},{14},{15},{16},{17},{18},{19},{20},{21},{22},{23}",
-                phase,EnginePid,gpuTotal,cpuTotal,frameSamples,paintTicks*ms,Surface.UploadTicks*ms,Surface.UploadCount,board.Submissions,panel.Submissions,wheel.Submissions+oldWheel.Submissions,
+                phase,EnginePid,gpuTotal,cpuTotal,frameSamples,paintTicks*ms,Surface.UploadTicks*ms,Surface.UploadCount,board.Submissions,panel.Submissions,wheel.Submissions+oldWheel.Submissions+rightWheel.Submissions+rightPrevious.Submissions,
                 desktopTicks*ms,Surface.CopyTicks*ms,Surface.SteamTicks*ms,Surface.PeakTicks*ms,0,
                 Visible?1:0,osc?1:0,updates,peakGap*1000,0,steam!=null && steam.Capturing?1:0,
                 clientSamples>0?clientInterval/clientSamples:double.NaN,board.Density));
