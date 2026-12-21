@@ -11,7 +11,7 @@ sealed partial class App {
     readonly Slip slip=new Slip{Hive=true};
     readonly Spiral mainWheel=new Spiral(),languageWheel=new Spiral();
     Spiral spiral=>Submenu?languageWheel:mainWheel;
-    readonly Composition doc=new Composition();
+    Composition doc=new Composition();
     readonly string[] tools={"发送","英文","识屏翻译","常用语","翻译","语音","，","？"};
     readonly Vector2[] xy=new Vector2[51],size=new Vector2[51];
     readonly string[] labels=new string[51];
@@ -251,7 +251,7 @@ sealed partial class App {
         using(var g=panel.VisualPaint()){
             g.TranslateTransform(0,PreviewExtra);
             string prompt=choosingPhrases?"常用语  ·  "+PhrasePreview(spiral.Index,24):Submenu?"翻译  ·  "+targets[spiral.Index]:doc.Spelling+(radial!=null && !radial.Complete?"  "+radial.Prefix+" _":drawing?"  "+slip.Preview:firstCode!=""?"  "+DoublePinyin.Initial(firstCode)+" _":"");
-            TextAt(g,releaseHint?"请松开按键并让摇杆回中":voiceFeedback!=""?voiceFeedback:activity!=""?activity:Time<tipUntil?tip:prompt,500,29-extra,950,27,Teal);
+            TextAt(g,Quick?QuickPrompt:releaseHint?"请松开按键并让摇杆回中":voiceFeedback!=""?voiceFeedback:activity!=""?activity:Time<tipUntil?tip:prompt,500,29-extra,950,27,Teal);
             Pill(g,PreviewCenter,108-extra*.5f,968,88+extra,26,Color.FromArgb(181,137,173,206));
             Pill(g,PreviewCenter,108-extra*.5f,965,85+extra,25,Deep);
             for(int row=0;row<count;row++){

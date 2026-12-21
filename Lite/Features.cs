@@ -22,7 +22,7 @@ sealed partial class App {
     Task<string> job;
     bool translating;
     string activity="";
-    bool KeyboardOpen=>!configuring && (DesktopInput || awake && steam!=null && steam.Visible);
+    bool KeyboardOpen=>!configuring && (Quick || DesktopInput || awake && steam!=null && steam.Visible);
     void Activity(string message){
         bool finished=activity!="" && message=="";
         activity=message;panelDirty=wheelDirty=true;
@@ -51,6 +51,7 @@ sealed partial class App {
         }
     }
     void BeginVoice(){
+        quickInsertedText=null;
         doc.Dismiss();Change();
         voiceAt=doc.Cursor;voiceLength=0;voiceLimit=144-doc.Text.Length;
         spoken="";dictating=true;lastInputText=Time;
@@ -65,8 +66,9 @@ sealed partial class App {
         voiceLength=doc.Cursor-voiceAt;spoken=value;panelDirty=true;
     }
     void StopFeatures(){
+        if(Quick)ExitQuick(false);
         ResetAutoVoice();
-        CloseScan();
+        ParkScan();
         CloseSubmenu();
         if(dictating && voiceLength>0)UpdateVoice("");
         CancelWork();Sync(false);
@@ -112,7 +114,7 @@ sealed partial class App {
         if(translate){OpenLanguages();return;}
         if(doc.Text.Length>=144){Tip("已达字数限制");return;}
         BeginVoice();
-        if(options.Cloud){ResetAutoVoice();CancelVrFocusAttempt();RequestReceiver();}
+        if(options.Cloud){ResetAutoVoice();CancelVrFocusAttempt();if(!Quick)RequestReceiver();}
         if(!options.Cloud){StartSystemInput();if(systemInput==null)dictating=false;return;}
         try{mic=testing?(IVoiceCapture)new SilentCapture():new Microphone();Activity("正在语音输入...");}
         catch{CancelWork();Tip("无法录音，请检查默认麦克风及权限");}

@@ -106,7 +106,7 @@ sealed partial class App {
     }
     void PaintWheel(){
         bool multi=Count>8;
-        bool recordingVoice=Basic && !Submenu && Listening;
+        bool ActiveTool(int index)=>Basic && !Submenu && (index==5 && Listening || index==2 && HasTranslation);
         lastWheelTravel=spiral.Travel;
         using(var g=wheel.VisualPaint()){
             tools[1]=language==0?"英文":language==1?"数字":"中文";
@@ -126,7 +126,7 @@ sealed partial class App {
                         if(press>0){
                             using(var pressed=new SolidBrush(WheelPressPulse.PressColor(press)))
                                 g.FillPath(pressed,path);
-                        }else g.FillPath(recordingVoice && n==5?activeMic:selected?highlight:Brushes.WhiteSmoke,path);
+                        }else g.FillPath(ActiveTool(n)?activeMic:selected?highlight:Brushes.WhiteSmoke,path);
                     }
                 }
             }
@@ -138,7 +138,7 @@ sealed partial class App {
                 var text=WheelText(n);
                 var color=Deep;
                 if(Basic && !Submenu && n<6){
-                    ToolIcon(g,n,pos.X,pos.Y,recordingVoice && n==5?Color.FromArgb(151,33,52):selected?Deep:Ocean);
+                    ToolIcon(g,n,pos.X,pos.Y,ActiveTool(n)?Color.FromArgb(151,33,52):selected?Deep:Ocean);
                 }else if(Basic && !Submenu){
                     Legend(g,n==6?",":"?",pos.X,pos.Y,60,51,color);
                 }else{

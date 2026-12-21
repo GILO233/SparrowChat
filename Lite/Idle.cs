@@ -45,11 +45,13 @@ sealed partial class App {
     // Release after the last fade frame. Keep the device and document.
     void ParkKeyboard(float now){
         if(hiddenSince>=0)return;
+        quickInsertedText=null;
         if(dictating)CommitDictation();
         StopFeatures();featuresWereOpen=false;
         ClearTrace();FinishWheel();
         if(tipUntil>0)panelDirty=true;
-        installedOcr=null;spoken="";tip="";tipUntil=0;
+        if(photoNotice==null)installedOcr=null;
+        spoken="";tip="";tipUntil=0;
         ReleaseKeyboard();
         SleepEngine();
         hiddenSince=now;

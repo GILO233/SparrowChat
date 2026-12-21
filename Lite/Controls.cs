@@ -75,13 +75,18 @@ sealed partial class App {
         if(!KeyboardOpen || job!=null || mic!=null || systemInput!=null || string.IsNullOrWhiteSpace(doc.Text))return;
         RunJob(null,target);
     }
-    void BackAction(){
-        if(Submenu){CloseSubmenu();return;}
-        if(radial!=null){CloseRadial();return;}
-        if(activity!=""){StopFeatures();Tip("已取消");return;}
-        if(firstCode!=""){ClearCode();return;}
-        if(drawing){ResetStroke();return;}
-        if(!waiting){doc.Dismiss();Change();}
+    // False means the keyboard home page has nothing left to dismiss.
+    bool BackAction(){
+        if(!Submenu && radial==null && activity=="" && !drawing && firstCode=="" && UndoQuickInsert())return true;
+        if(photoNotice!=null && !noticeHidden){HideNotice();return true;}
+        if(Submenu){CloseSubmenu();return true;}
+        if(radial!=null){CloseRadial();return true;}
+        if(activity!=""){StopFeatures();Tip("已取消");return true;}
+        if(firstCode!=""){ClearCode();return true;}
+        if(drawing){ResetStroke();return true;}
+        if(waiting)return true;
+        if(doc.Start<0 && doc.Labels.Count==0)return false;
+        doc.Dismiss();Change();return true;
     }
     int lastActions;
     bool leftTrigger,blockButtons;
@@ -93,7 +98,16 @@ sealed partial class App {
     }
     void DispatchPad(int actions,bool trigger,int keys=0){
         int pressed=actions&~lastActions;lastActions=actions;
-        if(Has(pressed,PadMap.Back)){BackAction();return;}
+        if(Has(pressed,PadMap.Back)){
+            if(!BackAction() && steam?.Ready==true && !Quick){
+                int buttons=0;
+                for(int i=0;i<options.Buttons.Length;i++)
+                    if(options.Buttons[i]==PadMap.Back)buttons|=keys&(1<<i);
+                steam.HideKeyboard(buttons);
+                reveal.Step(false,false,Time);
+            }
+            return;
+        }
         if(waiting && !(RadialLayout && Has(pressed,PadMap.Delete)))return;
         if(Submenu){
             if(Has(pressed,PadMap.Translate))CloseSubmenu();

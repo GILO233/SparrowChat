@@ -72,8 +72,9 @@ foreach($dirName in $targets){
         $stick=$touch.bindings.'/actions/typing'.sources | Where-Object {$_.path -eq '/user/hand/left/input/joystick'}
         $stick.inputs.PSObject.Properties.Remove('click')
         $touch.bindings.'/actions/global'.sources=@(@{
-            path=$stick.path;mode='button';inputs=@{click=@{output='/actions/global/in/leftclick'}}
-        })
+            path=$stick.path;mode='button';inputs=@{click=@{output='/actions/global/in/leftclick'}}},
+            @{path='/user/hand/right/input/joystick';mode='button';inputs=@{click=@{output='/actions/global/in/voice'}}}
+        )
         [IO.File]::WriteAllText("$target/Data/SteamVR/actions.json",$actionsJson,$utf8)
         [IO.File]::WriteAllText("$target/Data/SteamVR/touch.json",($touch|ConvertTo-Json -Depth 16),$utf8)
     }

@@ -88,7 +88,7 @@ sealed partial class App {
         public Bitmap preview;
         public Rectangle picture,selection;
         public Point anchor;
-        public bool vision,dragging,retake,down=true,dirty=true;
+        public bool detail,vision,dragging,retake,down=true,dirty=true;
         public bool gripReady,moving;
         public Vector3 grabOffset;
         public float grabDepth;
@@ -97,7 +97,6 @@ sealed partial class App {
         public float scrollMax,scrollAt;
         public float captureAt,nextPaint,scroll;
         public CaptureRetry captureRetry;
-        public bool captureBackReady;
         public IntPtr view;
         public uint? firstFrame;
         public string status="",source="",translation="";
@@ -110,7 +109,7 @@ sealed partial class App {
     string[] installedOcr;
     int scanLang,scanTarget=Array.IndexOf(StandardTargets,"简体中文");
     static readonly Rectangle languageButton=new Rectangle(24,14,320,64),
-        targetButton=new Rectangle(361,14,320,64),retakeButton=new Rectangle(728,14,218,64),againButton=new Rectangle(963,14,218,64),
+        targetButton=new Rectangle(361,14,320,64),retakeButton=new Rectangle(963,14,218,64),
         closeButton=new Rectangle(1198,14,218,64);
     static readonly Rectangle copyOriginal=new Rectangle(24,1110,219,70),copyTranslated=new Rectangle(1197,1110,219,70);
     static void ReadVisionResult(ScanSession s){
@@ -143,6 +142,11 @@ sealed partial class App {
     void StartScan(){
         if(steam==null){Tip("请在 SteamVR 中使用识屏翻译");return;}
         if(scan!=null || activity!=""){Tip("请先结束当前任务");return;}
+        if(photoNotice!=null){
+            repeat.Stop();ResetStroke();CancelLeft();
+            RestoreDetail();
+            return;
+        }
         var cfg=options.Vision?options.ForVision():options;
         if(string.IsNullOrWhiteSpace(cfg.Key) || string.IsNullOrWhiteSpace(cfg.Chat)){Tip(options.Vision?"请先设置拍照翻译 API 和模型":"请先设置翻译 API 和模型");return;}
         try{cfg.Endpoint(false);}catch{Tip("请检查翻译 API 地址");return;}
@@ -158,7 +162,8 @@ sealed partial class App {
         s.work=null;s.cancel=null;
     }
     void CloseScan(){
-        var s=scan;if(s==null)return;
+        var s=scan??photoNotice;if(s==null)return;
+        DropNotice();photoNotice=null;
         scan=null;s.lifetime.Cancel();s.lifetime.Dispose();CancelScanTask(s);ReleaseMirror(s);
         if(s.languages!=null)s.languages.ContinueWith(t=>{var ignored=t.Exception;},TaskScheduler.Default);
         s.preview?.Dispose();s.frame?.Dispose();s.page?.Dispose();
@@ -189,7 +194,7 @@ sealed partial class App {
             string text;
             using(region){token.ThrowIfCancellationRequested();text=ReadText(region,tag);}
             token.ThrowIfCancellationRequested();
-            if(string.IsNullOrWhiteSpace(text))throw new FeatureError("未识别到文字，请检查原文语言或重新框选");
+            if(string.IsNullOrWhiteSpace(text))throw new FeatureError("未识别到文字，请检查原文语言或重新截屏");
             if(text.Length>5000)throw new FeatureError("文字过多，请缩小选区");
             return text;
         });
@@ -208,9 +213,9 @@ sealed partial class App {
                 s.translation=(text??"").Trim();
                 s.preview?.Dispose();s.preview=null;
                 if(s.vision)ReadVisionResult(s);
-                if(s.vision && s.translation=="[NO_TEXT]"){s.translation="";throw new FeatureError("未识别到文字，请重新框选");}
+                if(s.vision && s.translation=="[NO_TEXT]"){s.translation="";throw new FeatureError("未识别到文字，请重新截屏");}
                 if(s.translation=="")throw new FeatureError("翻译服务未返回译文");
-                s.status="任一摇杆滚动  ·  右握柄移动  ·  返回键退出";
+                wheelDirty=true;s.status="任一摇杆滚动  ·  右握柄移动  ·  返回键退出";
             }
         }catch(Exception ex){
             bool api=s.vision || s.source!="";s.source="";
@@ -225,25 +230,22 @@ sealed partial class App {
         catch{return tag;}
     }
     void ScanPress(ScanSession s,Point p){
-        if(closeButton.Contains(p)){CloseScan();return;}
+        if(closeButton.Contains(p)){LeaveScanPage(s);return;}
         if(retakeButton.Contains(p)){
-            CancelScanTask(s);
+            CancelScanTask(s);s.detail=false;
             s.preview?.Dispose();s.frame?.Dispose();s.preview=null;s.frame=null;
             s.savedCenter=s.page.Center;s.moving=s.gripReady=false;
             s.page.Dispose();s.page=null;
             s.languages=Task.FromResult(s.vision?new string[0]:installedOcr);s.retake=true;
-            s.captureRetry=default;s.captureBackReady=false;
+            s.captureRetry=default;
             s.selection=Rectangle.Empty;s.status=s.source=s.translation="";s.scroll=0;
             s.dirty=true;s.down=true;return;
-        }
-        if(againButton.Contains(p)){
-            CancelScanTask(s);s.status=s.source=s.translation="";s.scroll=0;s.selection=Rectangle.Empty;s.dirty=true;return;
         }
         if(s.translation!="" && (copyTranslated.Contains(p) || s.source!="" && copyOriginal.Contains(p))){
             s.status=copyTranslated.Contains(p)?CopyText(s.translation,"译文"):CopyText(s.source,"原文");
             s.dirty=true;return;
         }
-        if(s.work!=null || s.vision && languageButton.Contains(p))return;
+        if(s.detail || s.work!=null || s.vision && languageButton.Contains(p))return;
         if(s.translation!=""){
             if(!languageButton.Contains(p) && !targetButton.Contains(p))return;
             s.source=s.translation="";s.selection=Rectangle.Empty;s.scroll=0;
@@ -260,10 +262,15 @@ sealed partial class App {
                 Pill(g,r.X+r.Width/2,r.Y+r.Height/2,r.Width,r.Height,15,Slate);
                 TextAt(g,label,r.X+r.Width/2,r.Y+r.Height/2,r.Width-16,28,Ice);
             }
-            Button(languageButton,s.vision?"AI 自动识别":"原文  "+LocalName(installedOcr[scanLang]));
-            Button(targetButton,"译文  "+StandardTargets[scanTarget]);
-            Button(retakeButton,"重新截屏");Button(againButton,"重新框选");Button(closeButton,"退出");
-            if(s.translation==""){
+            if(s.detail)TextAt(g,"识屏翻译  ·  "+StandardTargets[scanTarget],238,46,436,29,Ice);
+            else{
+                Button(languageButton,s.vision?"AI 自动识别":"原文  "+LocalName(installedOcr[scanLang]));
+                Button(targetButton,"译文  "+StandardTargets[scanTarget]);
+            }
+            Button(retakeButton,"重新截屏");Button(closeButton,s.detail?"关闭":"退出");
+            if(s.detail && s.translation==""){
+                TextAt(g,s.work==null?"翻译未完成":"正在处理选区",720,585,1240,38,Ice);
+            }else if(s.translation==""){
                 if(s.preview==null){
                     s.preview=s.frame.Read(new Rectangle(Point.Empty,s.frame.Size),s.picture.Size);
                     MemoryEvent("ocr-preview");
@@ -332,7 +339,16 @@ sealed partial class App {
     }
     void ScanFrame(){
         var s=scan;var r=steam.Right;var l=steam.Left;
-        if(s.frame==null){
+        // Exit even before the mirror advances or the language query completes.
+        int keys=(r.Primary?1:0)|(r.Secondary?2:0)|(r.Click?4:0)|
+            (l.Valid?((l.Primary?8:0)|(l.Secondary?16:0)|(l.Click?32:0)):0);
+        if(Has(PadMap.Actions(options.Buttons,keys),PadMap.Back)){LeaveScanPage(s);return;}
+        if(s.detail && s.page==null){
+            foreach(var surface in surfaces)surface.Draw(false);
+            s.page=new Surface("Scan",1440,1200);s.page.Connect(2);
+            s.page.Place(s.savedCenter??(steam.Eye+steam.Forward*.96f),steam.Eye,1.42f);
+        }
+        if(!s.detail && s.frame==null){
             if(s.view==IntPtr.Zero){
                 foreach(var surface in surfaces)surface.Draw(false);
                 // Subscribe before waiting: the first texture may still hold the previous session.
@@ -370,9 +386,6 @@ sealed partial class App {
         }
         if(steam.Refreshing){s.gripReady=s.moving=false;s.scrollAt=0;s.down=true;return;}
         leftTrigger=l.Valid && l.Trigger>(leftTrigger?.35f:.65f);
-        int keys=(r.Primary?1:0)|(r.Secondary?2:0)|(r.Click?4:0)|
-            (l.Valid?((l.Primary?8:0)|(l.Secondary?16:0)|(l.Click?32:0)|(leftTrigger?64:0)):0);
-        if(Has(PadMap.Actions(options.Buttons,keys),PadMap.Back)){CloseScan();return;}
         var hit=s.page.Hit(r.Origin,r.Direction);
         var p=new Point((int)hit.X,(int)hit.Y);
         bool inside=r.Valid && new Rectangle(Point.Empty,s.page.Canvas).Contains(p);
@@ -396,7 +409,10 @@ sealed partial class App {
             var a=s.anchor;
             var box=Rectangle.Intersect(s.picture,Rectangle.FromLTRB(Math.Min(a.X,p.X),Math.Min(a.Y,p.Y),Math.Max(a.X,p.X),Math.Max(a.Y,p.Y)));
             if(box!=s.selection){s.selection=box;s.dirty=true;}
-            if(!down){s.dragging=false;ProcessSelection(s);}
+            if(!down){
+                s.dragging=false;ProcessSelection(s);
+                if(s.work!=null){MinimizeScan(s);return;}
+            }
         }
         s.down=down || s.moving;
         PollScan(s);

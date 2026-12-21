@@ -37,7 +37,8 @@ sealed partial class App {
     static bool ShouldCloseDesktopSettings(bool wasRequested,bool requested,bool open)=>open && !wasRequested && requested;
     void Settings(){
         if(configuring)return;
-        StopFeatures();CancelLeft();ClearCode();repeat.Stop();ResetStroke();configuring=true;
+        if(Quick)PauseQuick();else StopFeatures();
+        CancelLeft();ClearCode();repeat.Stop();ResetStroke();configuring=true;
         try{
             using(var titleFont=new Font(Font.FontFamily,14,FontStyle.Bold))
             using(var f=new Form{Text=Options.InstanceName+" · 设置",Font=Font,BackColor=Ink,ForeColor=Color.White,
@@ -191,6 +192,14 @@ sealed partial class App {
                     "在 SteamVR 仪表盘打开「雀语输入法」，点击「打开 SteamVR 按键绑定」，",
                     "为「显示或隐藏键盘」绑定按键。",
                     "首次连接 SteamVR 后，雀语会自动加入 SteamVR 启动项。");
+                Section("快捷语音",
+                    Options.PreviewBuild?"键盘收起时按右摇杆开始语音，再按一次发送。":"在 SteamVR 中绑定「快捷语音输入」，触发一次开始，再触发一次发送。",
+                    "长按也只触发一次，松开不会发送。快捷语音期间不接管游戏按键。",
+                    "展开键盘可结束听写并编辑文字，不会自动发送。",
+                    "编辑前按「返回 / 取消」可撤回刚才的语音，保留原草稿。");
+                Section("识屏翻译",
+                    "长译文用右摇杆上下翻页，持续推动可连续翻页。选音节时优先选音。",
+                    "按返回键隐藏悬浮窗。再次选择识屏翻译可查看全文，关闭全文会清除结果。");
                 Section("调整键盘",
                     "按住握柄键拖动键盘。同时按住两侧握柄键，双手拉开可放大，靠拢可缩小。",
                     "双击右手柄的握柄键，键盘会回到右手边并恢复默认大小。");
@@ -534,7 +543,7 @@ sealed partial class App {
                         Page(0);EngineView();MessageBox.Show(f,"请先下载或导入完整语法模型。");return;
                     }
                     if(!PadMap.Valid(o.Buttons)){
-                        Page(3);MessageBox.Show(f,"请至少保留一个返回键。");return;
+                        Page(3);MessageBox.Show(f,"至少要有一个按键绑定为「返回 / 取消」。");return;
                     }
                     if(o.ThirdParty && !VoiceShortcut.Valid((Keys)o.VoiceKeyCode)){
                         Page(2);MessageBox.Show(f,"请选择第三方语音快捷键，例如 Shift + A 或 F2。");return;

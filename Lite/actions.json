@@ -84,6 +84,11 @@
       "name": "/actions/typing/in/rightaim",
       "type": "pose",
       "requirement": "optional"
+    },
+    {
+      "name": "/actions/global/in/voice",
+      "type": "boolean",
+      "requirement": "optional"
     }
   ],
   "default_bindings": [
@@ -111,7 +116,8 @@
       "/actions/typing/in/rightclick": "Right click",
       "/actions/typing/in/rightprimary": "Right primary",
       "/actions/typing/in/rightsecondary": "Right secondary",
-      "/actions/typing/in/rightaim": "Right aim"
+      "/actions/typing/in/rightaim": "Right aim",
+      "/actions/global/in/voice": "Quick voice input"
     },
     {
       "language_tag": "zh_CN",
@@ -131,7 +137,8 @@
       "/actions/typing/in/rightclick": "右手摇杆按下",
       "/actions/typing/in/rightprimary": "右手主键",
       "/actions/typing/in/rightsecondary": "右手副键",
-      "/actions/typing/in/rightaim": "右手指向"
+      "/actions/typing/in/rightaim": "右手指向",
+      "/actions/global/in/voice": "快捷语音输入"
     }
   ]
 }

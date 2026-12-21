@@ -258,6 +258,7 @@ sealed partial class App {
             bool hint=VoiceFocusFailureHint(awaitingFocus,ReceiverHasFocus());
             if(oneShotPending)ResetAutoVoice();else CancelWork();
             ClearVoiceFeedback();
+            if(!hint && Quick)Tip("语音快捷键被占用，请松开后重试");
             if(hint)Tip("语音接收未获焦点：请点一下电脑上的雀语接收窗，再按语音键");
             return;
         }
@@ -285,37 +286,39 @@ sealed partial class App {
     }
     bool StopShortcut(){
         var active=externalVoice;externalVoice=null;
-        return active==null || active.Stop(CanInject((Keys)options.VoiceKeyCode));
+        return active==null || active.Stop(testing || CanInject((Keys)options.VoiceKeyCode));
     }
     void FinishInput(){
         voiceSource=0;ClearVoiceFeedback();
         if(awaitingFocus){CancelWork();return;}
         if(finishingInput)return;
+        if(Quick && OneShotVoice){dictating=false;EndSystemInput(true);return;}
         if(externalVoice!=null){
             if(StopShortcut()){
                 finishingInput=true;finishAt=Time;Activity("等待语音输入最后结果");return;
             }
             dictating=false;EndSystemInput(false);Tip("请在第三方输入法中停止听写");return;
         }
-        if(!options.ThirdParty && !testing && systemInput!=null){
+        if(!options.ThirdParty && (!testing || Quick) && systemInput!=null){
             finishingInput=true;finishAt=Time;Activity("等待 Windows 听写最后结果");return;
         }
         dictating=false;EndSystemInput(true);
     }
     void PollSystemInput(){
         if(awaitingFocus){PollVoiceActivation();return;}
-        if(systemInput==null || testing)return;
+        if(systemInput==null || testing && !Quick)return;
         if(finishingInput){
             float elapsed=Time-finishAt,textQuiet=Time-lastInputText;
-            bool settled=options.ThirdParty?VoiceShortcut.Settled(spoken.Length>0,elapsed,textQuiet):
+            bool settled=Quick || options.ThirdParty?VoiceShortcut.Settled(spoken.Length>0,elapsed,textQuiet):
                 elapsed>=1.2f || (elapsed>=.45f && spoken.Length>0 && textQuiet>=.30f);
             if(settled){dictating=false;EndSystemInput(true);}
             return;
         }
+        if(testing)return;
         if(!ReceiverHasFocus()){
             if(lostSince<0)lostSince=Time;
             if(Time-lostSince<.35f)return;
-            dictating=false;EndSystemInput(false);return;
+            dictating=false;EndSystemInput(false);if(Quick)Tip("语音接收失去焦点");return;
         }
         lostSince=-1;
     }

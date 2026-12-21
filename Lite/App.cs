@@ -55,7 +55,7 @@ sealed partial class App:Form {
     }
     App(){
         sendState=Emit;sendChat=text=>Chatbox.Send(text,options.OscPort);
-        Text=Options.InstanceName+" 0.59.1";Icon=BrandIcon(32);
+        Text=Options.InstanceName+" 0.60.3";Icon=BrandIcon(32);
         ClientSize=new Size(1000,620);FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;
         BackColor=Ink;ForeColor=Color.White;DoubleBuffered=true;KeyPreview=true;
         Font=new Font("Microsoft YaHei UI",10);
@@ -111,7 +111,7 @@ sealed partial class App:Form {
     void ExitApp(){exiting=true;Close();}
     bool DesktopInput=>Visible && (steam==null || !steam.Requested);
     void RestoreWindow(){
-        if(configuring || exiting)return;
+        if(configuring || exiting || Quick)return;
         EnsureKeyboard();
         timer.Interval=16;
         WindowState=FormWindowState.Normal;
@@ -131,7 +131,7 @@ sealed partial class App:Form {
     protected override void Dispose(bool disposing){
         if(disposing){
             Application.RemoveMessageFilter(voiceKeys);
-            StopRecording(false);Disconnect();CancelWork();DisposeReceiver();rime?.Dispose();
+            StopRecording(false);Disconnect();CloseScan();CancelWork();DisposeReceiver();rime?.Dispose();
             tray.ContextMenuStrip?.Dispose();tray.Dispose();timer.Dispose();
             foreach(var t in surfaces)t.Dispose();
             ClearPixelFonts();
@@ -262,7 +262,7 @@ sealed partial class App:Form {
             return Value(now);
         }
         float Value(float now){
-            float t=Math.Max(0,Math.Min(1,(now-start)/(target?.18f:.14f)));
+            float t=Math.Max(0,Math.Min(1,(now-start)/(target?.18f:CloseHandoff.Fade)));
             float smooth=t*t*(3-2*t);
             return target?from+(1-from)*smooth:from*(1-smooth);
         }
@@ -272,6 +272,8 @@ sealed partial class App:Form {
     void Frame(){
         if(cooldown || RestartGuard.Pending)return;
         PollEngine();
+        // OCR may still need to enqueue translation while all VR surfaces are parked.
+        if(photoNotice?.work!=null)PollScan(photoNotice);
         if(steam==null){
             if(!testing && Time>=reconnectAt)Connect();
             if(steam!=null)return;
@@ -304,6 +306,17 @@ sealed partial class App:Form {
             }
             int interval=awake?11:steam.FastPoll?15:24;
             if(timer.Interval!=interval)timer.Interval=interval;
+            if(!Quick && !steam.Requested && !configuring && !steam.Suspended && !Visible &&
+                steam.VoiceStart){
+                if(!device && !PrepareRecoveryDevice())return;
+                if(hiddenSince<0){
+                    reveal=default;
+                    foreach(var surface in surfaces)surface.Draw(false);
+                    ParkKeyboard(Time);
+                }
+                BeginQuick();QuickFrame(true);return;
+            }
+            if(Quick){QuickFrame();return;}
             if(steam.Visible && !device && !PrepareRecoveryDevice())return;
             if(steam.Visible || Visible)EnsureKeyboard();
             if(steam.Visible && !placed){
@@ -317,7 +330,7 @@ sealed partial class App:Form {
             if(StayHidden(steam.Visible,Visible,fade,Time))return;
 
             if(scan!=null){
-                if(!KeyboardOpen || (wasRequested && !steam.Requested))CloseScan();
+                if(!KeyboardOpen || (wasRequested && !steam.Requested))ParkScan();
                 else{
                     try{if(device)ScanFrame();}
                     catch(Exception error){
@@ -348,6 +361,7 @@ sealed partial class App:Form {
             panel.Draw(visible,fade);
             DrawWheels(visible && steam.Left.Valid && wheel.Width>0,fade);
             DrawRadial(visible && steam.Right.Valid,fade);
+            DrawNotice(visible && steam.Visible && steam.Left.Valid && wheel.Width>0,fade);
             if(!steam.Visible && !Visible && fade<=0 && !steam.Requested)ParkKeyboard(Time);
             if(device && recovery.Active && visible && board.Submitted && panel.Submitted && (!steam.Left.Valid || wheel.Width<=0 || wheel.Submitted)){
                 recovery.Frame(Time);

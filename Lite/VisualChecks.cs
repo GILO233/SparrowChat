@@ -50,6 +50,22 @@ sealed partial class App {
         if(effect.Step(false,false,3.08f)!=partial || effect.Step(false,true,3.09f)!=0 ||
             effect.Step(true,false,5)!=0)throw new Exception("Keyboard fade interrupt");
         Log("Grip cutoff and keyboard fade, reversal and suspend passed");
+        var close=new CloseHandoff();
+        close.Begin(0,8);
+        if(close.Buttons!=8 || close.Observe(.06f,true) || close.Observe(.139f,true) ||
+           !close.Observe(.141f,true) || close.Pending || close.TimedOut)
+            throw new Exception("Quick back must cover the fade");
+        close.Begin(1,0);
+        if(close.Buttons!=0 || close.Observe(1.2f,false) || close.Observe(1.30f,true) ||
+           close.Observe(1.34f,false) || close.Observe(1.4f,true) || close.Observe(1.449f,true) ||
+           !close.Observe(1.451f,true) || close.TimedOut)
+            throw new Exception("Toggle release must be stable");
+        close.Begin(2,2);
+        if(close.Observe(3.999f,false) || !close.Observe(4,false) || !close.TimedOut || close.Pending)
+            throw new Exception("Missing release timeout");
+        close.Begin(5,32);close.Clear();
+        if(close.Pending || close.Observe(8,true))throw new Exception("Reopened keyboard released input");
+        Log("Close handoff: fade, long hold, bounce, lost release and reopen passed");
         var gate=new NeutralHandoff();
         gate.Begin(0);
         if(gate.Observe(.05f,false) || gate.Observe(.10f,true) || gate.Observe(.15f,false) ||
@@ -59,6 +75,15 @@ sealed partial class App {
         gate.Clear();
         if(gate.Started || gate.Pending)throw new Exception("Handoff reset");
         Log("Input handoff: deflection, release, bounce and slow polling passed");
+        var replay=new ActionEdge();
+        foreach(var row in new[]{new[]{408.893f,411.877f,.087f},new[]{414.471f,416.487f,.119f},new[]{418.987f,421.502f,.101f}}){
+            if(!replay.Step(true,true,row[0]) || replay.Step(false,false,row[0]+.015f) ||
+                !replay.Step(true,true,row[1],true,-row[2]) || replay.Step(true,false,row[1]+.016f))
+                throw new Exception("Lost short press after closing");
+        }
+        if(!replay.Step(true,true,430) || replay.Step(false,false,430.02f) || replay.Step(true,true,432,true,-2))
+            throw new Exception("Stale down replay");
+        Log("Shared short/long stick log replay passed");
         var edge=new ActionEdge();
         // Replay the 12:42 session. Reported ages were 1007 and 1009 ms.
         if(edge.Step(false,false,0) || !edge.Step(true,true,2) ||

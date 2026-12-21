@@ -193,7 +193,9 @@ sealed partial class App {
                     TextAt(g,"显示 / 收起测试键盘",x+369,y+30,337,24,Mint);
                     continue;
                 }
-                Button(x+201,y,337,60,PadMap.Names[PadMap.Index(dashMap[i])],()=>dashMap[n]=PadMap.Id((PadMap.Index(dashMap[n])+1)%PadMap.Names.Length));
+                Button(x+201,y,337,60,PadMap.Names[PadMap.Index(dashMap[i])],()=>{
+                    dashMap[n]=PadMap.Id((PadMap.Index(dashMap[n])+1)%PadMap.Names.Length);
+                });
             }
             TextAt(g,notice,345,673,600,24,Mint);
             Button(710,637,206,70,"撤销修改",ResetDash);

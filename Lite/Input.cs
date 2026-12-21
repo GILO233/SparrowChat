@@ -45,6 +45,7 @@ sealed partial class App {
     void Tip(string t){tip=t;tipUntil=Time+2;panelDirty=true;}
     bool continuing;
     void Change(bool continuation=false){
+        if(quickInsertedText!=null && doc.Text!=quickInsertedText)quickInsertedText=null;
         CancelLeft();
         continuing=continuation;
         CancelWork();
@@ -295,11 +296,14 @@ sealed partial class App {
         }
         else CancelLeft();
         if(scan!=null)return;
+        if(noticePages!=null && noticePages.Count>1)
+            noticePages.Stick(r.Stick,radial==null && r.Valid && r.StickBound && !trigger && !held && (keys&63)==0,Time);
         if(radial!=null){
             if(!r.Valid || !r.StickBound || trigger || held || (keys&63)!=0)CancelRight();
             else RightGesture(r.Stick);
         }
         DispatchPad(actions,trigger,keys);
+        if(!steam.Visible)return;
         var p=r.Valid?BoardPoint(r.Position,r.Origin,r.Direction,DoubleLayout):Surface.Miss;
         Pointer(p,r.Valid?panel.Hit(r.Origin,r.Direction):Surface.Miss,trigger,Has(actions,PadMap.Preview));
         Repeat(Has(actions,repeat.Key=="空格"?PadMap.Space:PadMap.Delete),Has(actions,PadMap.Confirm));

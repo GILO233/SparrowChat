@@ -7,7 +7,7 @@ repo=Path(__file__).resolve().parents[2]
 src=repo/"BuildRelease"
 out=repo/"obj"/"Installer"
 out.mkdir(parents=True,exist_ok=True)
-version="0.59.1"
+version="0.60.3"
 target=out/"setup.msi"
 target.parent.mkdir(exist_ok=True)
 os.chdir(out)
@@ -95,8 +95,7 @@ table("MsiFileHash","File_:s72 Options:i2 HashPart1:i4 HashPart2:i4 HashPart3:i4
 table("Media","DiskId:i2 LastSequence:i4 DiskPrompt:L64 Cabinet:S255 VolumeLabel:S32 Source:S72","DiskId",[(1,len(files),"","#payload.cab","","")])
 table("Shortcut","Shortcut:s72 Directory_:s72 Name:l128 Component_:s72 Target:s72 Arguments:S255 Description:L255 Hotkey:I2 Icon_:S72 IconIndex:I2 ShowCmd:I2 WkDir:S72","Shortcut",[
  ("DesktopApp","DesktopFolder","SPARROW|SparrowChat","DesktopLink","[#F001]","","SparrowChat","","","",1,"APPDIR"),
- ("OpenApp","ProgramMenuFolder","SPARROW|SparrowChat","C001","[#F001]","","SparrowChat","","","",1,"APPDIR"),
- ("Help","ProgramMenuFolder","SPHELP|SparrowChat - Readme","C009","[#F009]","","First run","","","",1,"APPDIR")])
+ ("OpenApp","ProgramMenuFolder","SPARROW|SparrowChat","C001","[#F001]","","SparrowChat","","","",1,"APPDIR")])
 table("Upgrade","UpgradeCode:s38 VersionMin:S20 VersionMax:S20 Language:S255 Attributes:i4 Remove:S255 ActionProperty:s72","UpgradeCode VersionMin VersionMax Language Attributes",[(guid("upgrade"),"0.0.0",version,"",256,"","PREVIOUS"),(guid("upgrade"),version,"","",2,"","NEWER")])
 table("LaunchCondition","Condition:s255 Description:l255","Condition",[("Installed OR (VersionNT64 AND NOT NEWER)","Requires 64-bit Windows. Uninstall a newer version before downgrading.")])
 table("CustomAction","Action:s72 Type:i2 Source:S72 Target:S255","Action",[("UnregisterVR",82,"F001","-uninstall")])

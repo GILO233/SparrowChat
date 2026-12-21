@@ -462,7 +462,7 @@ sealed partial class App {
             if(awaitingFocus || dictating || systemInput!=null)throw new Exception("Cancel pending focus");
             if(previous.IsDisposed || receiver!=previous || doc.Count!=0)throw new Exception("Persistent voice popup cleanup");
         }
-        VerifyVoicePress();
+        VerifyVoicePress();VerifyQuickVoice();
         options=new Options();
         Log("Independent dictation window, text correction and disposal passed (no microphone)");
         var pending=new TaskCompletionSource<string>();

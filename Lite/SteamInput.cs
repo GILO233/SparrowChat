@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 using System.Numerics;
 using Valve.VR;
 
-internal sealed class SteamInput : IDisposable {
+internal sealed partial class SteamInput : IDisposable {
     const ETrackingUniverseOrigin Space=ETrackingUniverseOrigin.TrackingUniverseStanding;
     readonly TrackedDevicePose_t[] poses=new TrackedDevicePose_t[OpenVR.k_unMaxTrackedDeviceCount];
     readonly VRActiveActionSet_t[] wake=new VRActiveActionSet_t[1], typing=new VRActiveActionSet_t[2];
@@ -28,6 +28,7 @@ internal sealed class SteamInput : IDisposable {
     public bool Ready{get;private set;}
     public string Status{get;private set;}
     bool requested,armed,paused,available,seenInput,everBound,wasTracking;
+    readonly CloseHandoff closing=new CloseHandoff();
     readonly NeutralHandoff handoff=new NeutralHandoff();
     readonly ClaimRefresh refresh=new ClaimRefresh();
     readonly MotionResume motion=new MotionResume();
@@ -158,7 +159,7 @@ internal sealed class SteamInput : IDisposable {
     }
     bool priorityAvailable;
     public bool Capture=true;
-    public bool Capturing=>priorityAvailable && Capture && Visible && !handoff.Pending && !Refreshing;
+    public bool Capturing=>priorityAvailable && Capture && (Visible || closing.Pending) && !handoff.Pending && !Refreshing;
     internal static int Priority(bool enabled,bool global)=>
         (enabled?OpenVR.k_nActionSetOverlayGlobalPriorityMin:0)+(global?101:100);
     public bool PriorityOff{get;private set;}
@@ -219,7 +220,7 @@ internal sealed class SteamInput : IDisposable {
             wake[0]=typing[0]=Set("/actions/global",101);
             typing[1]=Set("/actions/typing",100);
             CheckPriority();
-            toggle=Handle(TogglePath);
+            toggle=Handle(TogglePath);InitVoiceActions();
             Left=new Hand(this,"left");Right=new Hand(this,"right");
         }catch{OpenVR.Shutdown();throw;}
     }
@@ -251,6 +252,14 @@ internal sealed class SteamInput : IDisposable {
             primary=host.Handle(p+"primary");secondary=host.Handle(p+"secondary");
             click=Options.PreviewBuild && side=="left"?0:host.Handle(p+"click");stick=host.Handle(p+"stick");aim=host.Handle(p+"aim");
         }
+        // A missing action sample is not evidence that a held button was released.
+        public bool ButtonsUp(int mask){
+            bool Up(ulong handle){
+                var data=new InputDigitalActionData_t();
+                return host.input.GetDigitalActionData(handle,ref data,ButtonSize,0)==0 && data.bActive && !data.bState;
+            }
+            return ((mask&1)==0 || Up(primary)) && ((mask&2)==0 || Up(secondary)) && ((mask&4)==0 || Up(click));
+        }
         public void Poll(){
             uint i=host.system.GetTrackedDeviceIndexForControllerRole(role);
             Valid=i<host.poses.Length && host.poses[i].bPoseIsValid;
@@ -261,7 +270,7 @@ internal sealed class SteamInput : IDisposable {
                 m=d.pose.mDeviceToAbsoluteTracking;
             Origin=m.Point();Direction=m.Forward();
             Trigger=host.Axis(trigger,out Bound).X;Stick=host.Axis(stick,out StickBound);
-            Grip=host.Button(grip);Primary=host.Button(primary);Secondary=host.Button(secondary);Click=click!=0 && host.Button(click);
+            Grip=host.Button(grip);Primary=host.Button(primary);Secondary=host.Button(secondary);Click=click!=0 && (host.Button(click) || Options.PreviewBuild && host.Button(host.voiceToggle));
         }
     }
     int ControllerBit(ETrackedControllerRole role,int bit,out Vector3 position){
@@ -270,7 +279,18 @@ internal sealed class SteamInput : IDisposable {
         position=valid?poses[i].mDeviceToAbsoluteTracking.Point():Vector3.Zero;
         return valid?bit:0;
     }
+    internal void HideKeyboard(int buttons=0){
+        bool keepClaim=Capture && priorityAvailable && !handoff.Pending && !Refreshing;
+        requested=Visible=Ready=armed=wasTracking=Refreshing=false;
+        refresh.Cancel();handoff.Clear();
+        if(keepClaim){
+            closing.Begin(App.Time,buttons);
+            RecoveryLog.Write("Input close: waiting mask="+buttons);
+        }else Activate(false);
+        Status=Bound?"已收起":"显隐未绑定";
+    }
     public void Poll(){
+        VoiceStart=VoiceEdit=false;
         float now=App.Time;
         bool reapplying=Refreshing;
         Refreshing=false;
@@ -322,6 +342,7 @@ internal sealed class SteamInput : IDisposable {
         }else if(!paused)App.Log("Input pause dashboard="+dashboard+" open="+requested);
         seenInput=true;paused=suspend;controllerMask=mask;available=inputAvailable;lastPoll=now;
         bool active=requested && !suspend;
+        if(suspend || !Capture || !priorityAvailable)closing.Clear();
         if(!active || !Capture || !priorityAvailable)handoff.Clear();
         else if(!armed && !handoff.Started)handoff.Begin(now);
         // A neutral wake-only update forces a real action-set transition after a
@@ -332,7 +353,7 @@ internal sealed class SteamInput : IDisposable {
             alternate=!alternate;
             if(Surface.Recording)App.Log("Input reclaim: wake only");
         }
-        var error=Activate(active && !Refreshing);
+        var error=Activate(closing.Pending || active && !Refreshing);
         if(reapplying && Surface.Recording)
             App.Log("Input reclaim: typing="+active+" priority="+typing[1].nPriority+" result="+error);
         bool wasReady=Ready;
@@ -340,7 +361,7 @@ internal sealed class SteamInput : IDisposable {
         if(error!=0 || suspend){
             armed=false;
             handoff.Clear();
-            if(error!=0){paused=true;Refreshing=false;}
+            if(error!=0){paused=true;Refreshing=false;closing.Clear();Activate(false);}
             Status=error!=0?error.ToString():"已暂停 · 等待头显或关闭仪表盘";return;
         }
         var h=poses[0].mDeviceToAbsoluteTracking;
@@ -353,14 +374,25 @@ internal sealed class SteamInput : IDisposable {
             everBound=true;
         }
         bool down=Bound && action.bState;
-        bool toggleNow=edge.Step(Bound,down,now);
+        bool toggleNow=edge.Step(Bound,down,now,action.bChanged,action.fUpdateTime);
+        PollVoiceActions(now);
+        if(QuickActive && toggleNow){VoiceEdit=true;toggleNow=false;}
         if(before!=Bound || action.bChanged || toggleNow)
             App.Log("Toggle active="+Bound+" down="+down+" changed="+action.bChanged+" ageMs="+(int)(-action.fUpdateTime*1000)+" accepted="+toggleNow+" wasOpen="+requested);
+        if(closing.Pending){
+            int maskHeld=closing.Buttons;
+            bool up=maskHeld==0 ? Bound && !down :
+                Right.ButtonsUp(maskHeld) && Left.ButtonsUp(maskHeld>>3);
+            if(toggleNow)closing.Clear();
+            else if(closing.Observe(now,up)){
+                Activate(false);
+                RecoveryLog.Write("Input close: released ms="+(int)((now-closing.Start)*1000)+" timeout="+closing.TimedOut);
+            }
+        }
+        if(toggleNow && requested){HideKeyboard();return;}
         if(toggleNow){
-            requested=!requested;armed=false;refresh.Cancel();Refreshing=false;
-            handoff.Clear();
-            if(!requested)Activate(false);
-            else fastUntil=now+2;
+            requested=true;armed=false;refresh.Cancel();Refreshing=false;
+            handoff.Clear();fastUntil=now+2;
         }
         if(toggleNow && requested){
             // Do not wait another timer tick or require neutral to display the board.
@@ -408,6 +440,29 @@ internal sealed class SteamInput : IDisposable {
     public void Dispose(){OpenVR.Shutdown();}
 }
 
+// Keep the typing set active while the overlay fades. Never dispatch typing
+// commands after closing. A dropped release cannot lock the player out forever.
+internal sealed class CloseHandoff {
+    internal const float Fade=.14f,Stable=.05f,Limit=2f;
+    internal bool Pending{get;private set;}
+    internal bool TimedOut{get;private set;}
+    internal int Buttons{get;private set;}
+    internal float Start{get;private set;}
+    float since;
+    internal void Begin(float now,int buttons){
+        Start=now;Buttons=buttons;since=-1;TimedOut=false;Pending=true;
+    }
+    internal void Clear(){Pending=false;}
+    internal bool Observe(float now,bool up){
+        if(!Pending)return false;
+        if(!up)since=-1;
+        else if(since<0)since=now;
+        TimedOut=now>=Start+Limit;
+        if(!TimedOut && (now<Start+Fade || since<0 || now<since+Stable))return false;
+        Pending=false;return true;
+    }
+}
+
 internal sealed class NeutralHandoff {
     public bool Started{get;private set;}
     public bool Pending{get;private set;}
@@ -428,15 +483,16 @@ internal sealed class NeutralHandoff {
 }
 
 internal sealed class ActionEdge {
-    bool held;
+    bool held,gap;
     float lastFire=-1;
-    internal bool Step(bool active,bool down,float now){
-        // Inactive samples during action-set changes are not releases.
-        // fUpdateTime includes the duration of a SteamVR long-press binding.
-        if(!active)return false;
-        bool fire=down && !held && now-lastFire>=.22f;
+    internal bool Step(bool active,bool down,float now,bool changed=false,float updateTime=0){
+        // A short-press binding can disappear without ever reporting button-up.
+        // Only re-arm on a distinct, newer down event after such a gap.
+        if(!active){gap=held;return false;}
+        bool newer=gap && changed && now+updateTime>lastFire+.22f;
+        bool fire=down && (!held || newer) && now-lastFire>=.22f;
         if(fire)lastFire=now;
-        held=down;
+        gap=false;held=down;
         return fire;
     }
 }

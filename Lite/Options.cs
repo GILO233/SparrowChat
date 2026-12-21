@@ -98,9 +98,8 @@ public sealed class Options {
             catch(Exception){copy=new Options();warning="测试版已使用默认设置，正式版配置未修改。";}
             copy.Layout=RadialLayoutId;
         }
-        if(copy.Buttons[5]==PadMap.Back && Array.IndexOf(copy.Buttons,PadMap.Back)==5)
-            copy.Buttons[3]=PadMap.Back;
         copy.Buttons[5]=PadMap.None;
+        if(Array.IndexOf(copy.Buttons,PadMap.Back)<0)copy.Buttons[3]=PadMap.Back;
         return copy;
     }
     internal static Options Load(string path,out string warning){

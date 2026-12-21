@@ -44,7 +44,7 @@ static class RecoveryLog {
         signal?.Dispose();operation=null;count=failed=0;peak=0;nextStats=0;
         signal=new AutoResetEvent(false);Active=true;
         writer=new Thread(WriteLoop){IsBackground=true};writer.Start();
-        Write("startup 0.59.1 render=CPU submit=SetOverlayTexture pid="+System.Diagnostics.Process.GetCurrentProcess().Id);
+        Write("startup 0.60.3 render=CPU submit=SetOverlayTexture pid="+System.Diagnostics.Process.GetCurrentProcess().Id);
     }
     internal static void Stop(){if(!Active)return;Write("shutdown restart="+RestartGuard.Pending);Active=false;signal.Set();writer.Join(2000);}
     static long nextStats;static int count,failed;static double peak;
@@ -139,7 +139,9 @@ sealed partial class App {
     void ResetRenderResources(){
         foreach(var t in surfaces){t.DropTextures();t.ResetTextureState();t.ReleaseBitmap();}
         if(dashSurface!=null){dashSurface.DropTextures();dashSurface.ResetTextureState();dashDirty=true;}
-        if(scan?.frame!=null){CloseScan();Tip("图形设备已断开，请重新拍照");}
+        DropNotice();
+        if(scan?.detail==true){scan.page?.Dispose();scan.page=null;scan.dirty=true;}
+        else if(scan?.frame!=null){CloseScan();Tip("图形设备已断开，请重新拍照");}
         else if(scan!=null){ReleaseMirror(scan);scan.captureAt=Time;}
         FinishWheel();ResetRadial();CancelLeft();wheelPage=-1;repaint=redraw=panelDirty=wheelDirty=true;
     }

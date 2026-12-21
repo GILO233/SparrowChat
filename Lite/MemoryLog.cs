@@ -29,7 +29,7 @@ sealed partial class App {
         long images=0,textures=0;
         void Add(Surface t){if(t!=null){images+=t.BitmapBytes;textures+=t.TextureBytes;}}
         foreach(var t in surfaces)Add(t);
-        Add(dashSurface);Add(scan?.page);
+        Add(dashSurface);Add(scan?.page);Add(noticePanel);
         string frozen=scan?.frame==null?"":" frozen="+scan.frame.Size.Width+"x"+scan.frame.Size.Height;
         if(scan?.preview!=null)images+=(long)scan.preview.Width*scan.preview.Height*4;
         string line="memoryMiB state="+state+(ok?" privateWS="+MiB(c[10])+" ws="+MiB(c[2])+
