@@ -99,6 +99,12 @@ table("Shortcut","Shortcut:s72 Directory_:s72 Name:l128 Component_:s72 Target:s7
 table("Upgrade","UpgradeCode:s38 VersionMin:S20 VersionMax:S20 Language:S255 Attributes:i4 Remove:S255 ActionProperty:s72","UpgradeCode VersionMin VersionMax Language Attributes",[(guid("upgrade"),"0.0.0",version,"",256,"","PREVIOUS"),(guid("upgrade"),version,"","",2,"","NEWER")])
 table("LaunchCondition","Condition:s255 Description:l255","Condition",[("Installed OR (VersionNT64 AND NOT NEWER)","Requires 64-bit Windows. Uninstall a newer version before downgrading.")])
 # Recover the actual per-user install directory before MSI resolves file paths.
+# AppSearch queries these tables even for a registry-only search. Keep them
+# empty: SavedFolder is a raw registry value, not a file signature.
+table("Signature","Signature:s72 FileName:s255 MinVersion:S20 MaxVersion:S20 MinSize:I4 MaxSize:I4 MinDate:I4 MaxDate:I4 Languages:S255","Signature",[])
+table("CompLocator","Signature_:s72 ComponentId:s38 Type:I2","Signature_",[])
+table("IniLocator","Signature_:s72 FileName:s255 Section:s96 Key:s128 Field:I2 Type:I2","Signature_",[])
+table("DrLocator","Signature_:s72 Parent:S72 Path:S255 Depth:I2","Signature_ Parent Path",[])
 table("RegLocator","Signature_:s72 Root:i2 Key:s255 Name:S255 Type:i2","Signature_",
       [("SavedFolder",1,r"Software\SparrowChat\Files","Location",18)])
 table("AppSearch","Property:s72 Signature_:s72","Property Signature_",[("SAVEDFOLDER","SavedFolder")])
@@ -112,6 +118,18 @@ table("AdminExecuteSequence",cols,"Action",[(a,"",n) for a,n in (v.split(":") fo
 stream("payload.cab",out/"payload.cab")
 check(api.MsiDatabaseCommit(db));api.MsiCloseHandle(db)
 check(api.MsiVerifyPackageW(str(tmp)))
+# Exercise the real lookup on the committed database, without running any
+# installation sequence or using installed product state. Schema errors such
+# as MSI 2228 are invisible to MsiVerifyPackage and cabinet verification.
+session=D()
+previous_ui=api.MsiSetInternalUI(2,None)
+try:
+    check(api.MsiOpenPackageExW(str(tmp),1,c.byref(session)))
+    check(api.MsiDoActionW(session,"AppSearch"))
+    print("Windows Installer AppSearch passed")
+finally:
+    if session.value:api.MsiCloseHandle(session)
+    api.MsiSetInternalUI(previous_ui,None)
 # Read back the embedded cabinet via the MSI database, not the source cabinet.
 check(api.MsiOpenDatabaseW(str(tmp),None,c.byref(db)))
 view=D()
