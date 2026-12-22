@@ -53,7 +53,7 @@ sealed partial class App {
     void BeginVoice(){
         quickInsertedText=null;
         doc.Dismiss();Change();
-        voiceAt=doc.Cursor;voiceLength=0;voiceLimit=144-doc.Text.Length;
+        voiceAt=doc.Cursor;voiceLength=0;voiceLimit=PhraseLimit-doc.Text.Length;
         spoken="";dictating=true;lastInputText=Time;
     }
     void UpdateVoice(string value){
@@ -62,6 +62,7 @@ sealed partial class App {
             CancelWork();Tip("已达字数限制，保留已识别文字");return;
         }
         if(value.Length>0)lastInputText=Time;
+        previewFirst=-1;
         doc.ReplaceDictation(voiceAt,voiceLength,value);
         voiceLength=doc.Cursor-voiceAt;spoken=value;panelDirty=true;
     }
@@ -112,7 +113,7 @@ sealed partial class App {
             Tip(translate?"请填写翻译 API Key":"请填写语音 API Key");return;
         }
         if(translate){OpenLanguages();return;}
-        if(doc.Text.Length>=144){Tip("已达字数限制");return;}
+        if(doc.Text.Length>=PhraseLimit){Tip("已达字数限制");return;}
         BeginVoice();
         if(options.Cloud){ResetAutoVoice();CancelVrFocusAttempt();if(!Quick)RequestReceiver();}
         if(!options.Cloud){StartSystemInput();if(systemInput==null)dictating=false;return;}
@@ -167,11 +168,10 @@ sealed partial class App {
                     }
                     PumpVoice();
                 }else if(string.IsNullOrEmpty(value))Tip("未收到译文");
-                else if(value.IndexOf('\0')>=0 || value.Length>144)Tip("结果无效或超过 144 字符，保留原文");
+                else if(value.IndexOf('\0')>=0)Tip("结果无效，保留原文");
                 else{
                     string result=TranslationText(doc.Text,value,options.AppendTranslation);
-                    if(result.Length>144)Tip("原文和译文合计 "+result.Length+" 字符，超过 144 上限，已保留原文");
-                    else{InsertResult(result,true);Tip("已翻译 · 尚未发送");}
+                    InsertResult(result,true);Tip("已翻译 · 尚未发送");
                 }
             }catch(FeatureError e){CancelWork();Tip(e.Message);}
             catch(OperationCanceledException){CancelWork();Tip("请求超时");}

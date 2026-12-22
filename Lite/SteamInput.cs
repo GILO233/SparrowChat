@@ -243,7 +243,8 @@ internal sealed partial class SteamInput : IDisposable {
         public Vector2 Stick;
         public bool StickBound;
         public bool Released=>Neutral && Stick.LengthSquared()<=.0144f && Trigger<.10f;
-        public bool Neutral=>!Grip && !Primary && !Secondary && !Click && Trigger<.25f && Stick.LengthSquared()<.09f;
+        public bool ButtonsNeutral=>!Grip && !Primary && !Secondary && !Click && Trigger<.25f;
+        public bool Neutral=>ButtonsNeutral && Stick.LengthSquared()<.09f;
         public Hand(SteamInput owner,string side){
             host=owner;
             role=side=="left"?ETrackedControllerRole.LeftHand:ETrackedControllerRole.RightHand;
@@ -345,6 +346,7 @@ internal sealed partial class SteamInput : IDisposable {
         if(suspend || !Capture || !priorityAvailable)closing.Clear();
         if(!active || !Capture || !priorityAvailable)handoff.Clear();
         else if(!armed && !handoff.Started)handoff.Begin(now);
+        if(handoff.Expire(now))App.Log("Input handoff: 500 ms timeout");
         // A neutral wake-only update forces a real action-set transition after a
         // runtime rebind. Keep the overlay, composition and global toggle alive.
         Refreshing=refresh.Take(now,active && Capture && priorityAvailable && !handoff.Pending,
@@ -392,7 +394,9 @@ internal sealed partial class SteamInput : IDisposable {
         if(toggleNow && requested){HideKeyboard();return;}
         if(toggleNow){
             requested=true;armed=false;refresh.Cancel();Refreshing=false;
-            handoff.Clear();fastUntil=now+2;
+            handoff.Clear();
+            if(Capture && priorityAvailable)handoff.Begin(now);
+            fastUntil=now+2;
         }
         if(toggleNow && requested){
             // Do not wait another timer tick or require neutral to display the board.
@@ -425,7 +429,8 @@ internal sealed partial class SteamInput : IDisposable {
             return;
         }
         if(!armed){
-            armed=!down && Left.Neutral && Right.Neutral && Right.Valid && Right.Bound;
+            armed=!down && Right.Valid && Right.Bound && (handoff.Started && !handoff.Pending
+                ? Left.ButtonsNeutral && Right.ButtonsNeutral : Left.Neutral && Right.Neutral);
             if(armed)App.Log("Keyboard ready");
         }
         Ready=armed;
@@ -467,11 +472,18 @@ internal sealed class NeutralHandoff {
     public bool Started{get;private set;}
     public bool Pending{get;private set;}
     float since,last,started;
-    public bool ShowHint(float now)=>now-started>.45f;
-    public void Clear(){Started=Pending=false;}
-    public void Begin(float now){Started=Pending=true;since=-1;started=last=now;}
+    public bool TimedOut{get;private set;}
+    public bool ShowHint(float now)=>now-started>.2f;
+    public void Clear(){TimedOut=Started=Pending=false;}
+    public void Begin(float now){TimedOut=false;Started=Pending=true;since=-1;started=last=now;}
+    // Expire before UpdateActionState so this poll already uses overlay priority.
+    public bool Expire(float now){
+        if(!Pending || now-started<.5f)return false;
+        Pending=false;TimedOut=true;return true;
+    }
     public bool Observe(float now,bool released){
         if(!Pending)return false;
+        if(Expire(now))return true;
         if(now-last>.08f || !released)since=-1;
         last=now;
         if(!released)return false;

@@ -45,10 +45,7 @@ sealed partial class App {
         steam?.EndVoice(edit);
         panel.Draw(false);panel.DropTextures();panel.ReleaseBitmap();
         redraw=repaint=panelDirty=true;
-        if(edit){
-            Change();
-            if(doc.Text.Length>144)Tip("合并草稿后超过 144 字符，请缩短后发送");
-        }
+        if(edit)Change();
         else if(!Visible){tipUntil=0;tip="";}
     }
     void FinishQuick(bool edit){

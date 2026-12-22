@@ -4,6 +4,7 @@ using System.Net.Sockets;
 using System.Text;
 
 internal static class Chatbox {
+    internal const int MessageLimit=144;
     internal const int DefaultPort=9000;
     static byte[] Field(string value){
         byte[] utf=Encoding.UTF8.GetBytes(value);
@@ -11,7 +12,7 @@ internal static class Chatbox {
         return utf;
     }
     internal static byte[] Packet(string text){
-        if(string.IsNullOrWhiteSpace(text) || text.Length>144 || text.IndexOf('\0')>=0)
+        if(string.IsNullOrWhiteSpace(text) || text.Length>MessageLimit || text.IndexOf('\0')>=0)
             throw new ArgumentException("请输入 1 至 144 个字符");
         var address=Field("/chatbox/input");
         var types=Field(",sTF");

@@ -68,6 +68,12 @@ sealed partial class App {
             sendChat=text=>sent+=text;
             AdvanceQuick(false,true);
             if(Quick || sent!="待发送")throw new Exception("Failed draft did not retry");
+            sent="";
+            BeginQuick();systemInput.Text=new string('语',150);AdvanceQuick(false,true);
+            if(!Quick || sent.Length!=144 || doc.Text!=new string('语',6) || !QuickPrompt.Contains("分段发送"))
+                throw new Exception("Voice segment lost");
+            AdvanceQuick(false,true);
+            if(Quick || sent.Length!=150)throw new Exception("Voice segment retry");
             doc.Clear();doc.Literal("前");doc.Literal("后");doc.Position(1);
             osc=false;BeginQuick();systemInput.Text="保留";AdvanceQuick(false,true);
             AdvanceQuick(true,false);

@@ -122,8 +122,11 @@ sealed partial class App {
         }finally{options=savedOptions;writeClipboard=savedWrite;readClipboard=savedRead;CloseSubmenu();doc.Clear();Change();}
         repeat.Stop();doc.Clear();Tap("n");Command("删");
         if(firstCode!="" || doc.Count!=0)throw new Exception("Pending delete");
-        Pointer(xy[0],off,true);Pointer(xy[3],off,false);
-        if(firstCode!="" || doc.Count!=0 || drawing)throw new Exception("Glide on ray layout");
+        Pointer(xy[0],off,true);
+        if(firstCode!=labels[0])throw new Exception("Missing trigger-down input");
+        Pointer(xy[3],off,false);
+        if(firstCode!=labels[0] || doc.Count!=0 || drawing)throw new Exception("Moved release changed input");
+        ClearCode();
         foreach(char c in "iihogo")Tap(c.ToString());
         var watch=System.Diagnostics.Stopwatch.StartNew();
         while(waiting && watch.ElapsedMilliseconds<5000){System.Threading.Thread.Sleep(10);PollEngine();}

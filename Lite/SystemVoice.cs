@@ -197,7 +197,7 @@ sealed partial class App {
             insert=value.Substring(older.Length);
         }
         if(insert.Length==0)return;
-        if(doc.Text.Length+insert.Length-(replace?autoSegment.Length:0)>144){
+        if(doc.Text.Length+insert.Length-(replace?autoSegment.Length:0)>PhraseLimit){
             Tip("已达字数限制，语音未写入");return;
         }
         if(!replace){ClearCode();doc.Dismiss();autoAnchor=doc.Cursor;autoBase=older;}

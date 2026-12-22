@@ -42,8 +42,28 @@ sealed partial class App {
         rows.Add(new PreviewLine(start,doc.Count-start));
         caret=rows.Count-1;
         while(caret>0 && rows[caret].From>doc.Cursor)caret--;
-        first=Math.Max(0,Math.Min(caret-1,rows.Count-3));
+        first=Math.Max(0,Math.Min(previewFirst<0?caret-1:previewFirst,rows.Count-3));
         return rows;
+    }
+    int previewFirst=-1,previewDirection;
+    float previewRepeat;
+    bool InTextBox(Vector2 hit){
+        float top=paintedPreviewTop+2,bottom=PreviewExtra+152;
+        float x=Math.Max(0,Math.Abs(hit.X-PreviewCenter)-458);
+        float y=Math.Max(0,Math.Max(top+26-hit.Y,hit.Y-bottom+26));
+        return x*x+y*y<=26*26;
+    }
+    void PreviewStick(Vector2 v,bool enabled,float now){
+        if(v.LengthSquared()<.09f){previewDirection=0;return;}
+        if(!enabled || previewDirection==2){previewDirection=2;return;}
+        if(Math.Abs(v.Y)<.62f || Math.Abs(v.Y)<=Math.Abs(v.X))return;
+        int direction=v.Y>0?-1:1;
+        if(previewDirection!=0 && now<previewRepeat)return;
+        previewRepeat=now+(previewDirection==0?.5f:.32f);
+        previewDirection=direction;
+        var rows=PreviewLines(out _,out int first);
+        int next=Math.Max(0,Math.Min(first+3*direction,rows.Count-3));
+        if(first!=next){previewFirst=next;panelDirty=true;}
     }
     int paintedPreviewTop=PreviewExtra+62;
     static int PreviewCount(int rows)=>Math.Min(3,rows);
@@ -251,9 +271,23 @@ sealed partial class App {
         using(var g=panel.VisualPaint()){
             g.TranslateTransform(0,PreviewExtra);
             string prompt=choosingPhrases?"常用语  ·  "+PhrasePreview(spiral.Index,24):Submenu?"翻译  ·  "+targets[spiral.Index]:doc.Spelling+(radial!=null && !radial.Complete?"  "+radial.Prefix+" _":drawing?"  "+slip.Preview:firstCode!=""?"  "+DoublePinyin.Initial(firstCode)+" _":"");
-            TextAt(g,Quick?QuickPrompt:releaseHint?"请松开按键并让摇杆回中":voiceFeedback!=""?voiceFeedback:activity!=""?activity:Time<tipUntil?tip:prompt,500,29-extra,950,27,Teal);
+            string statusText=Quick?QuickPrompt:releaseHint?"请松开按键并让摇杆回中":voiceFeedback!=""?voiceFeedback:activity!=""?activity:Time<tipUntil?tip:prompt;
+            if(!string.IsNullOrEmpty(statusText)){
+                using(var family=new FontFamily("Microsoft YaHei UI"))
+                using(var path=new GraphicsPath())
+                using(var outline=new Pen(Ink,4){LineJoin=LineJoin.Round})
+                using(var fill=new SolidBrush(Teal)){
+                    path.AddString(statusText,family,(int)FontStyle.Regular,27,new RectangleF(25,2-extra,950,54),Centered);
+                    g.DrawPath(outline,path);
+                    g.FillPath(fill,path);
+                }
+            }
             Pill(g,PreviewCenter,108-extra*.5f,968,88+extra,26,Color.FromArgb(181,137,173,206));
             Pill(g,PreviewCenter,108-extra*.5f,965,85+extra,25,Deep);
+            if(rows.Count>3){
+                if(first>0)TextAt(g,"▲",952,PreviewY(0,count),44,23,Teal);
+                if(first+count<rows.Count)TextAt(g,"▼",952,PreviewY(count-1,count),44,23,Teal);
+            }
             for(int row=0;row<count;row++){
                 var line=rows[first+row];
                 float y=PreviewY(row,count);

@@ -235,6 +235,7 @@ sealed partial class App {
     void VerifyDirectKeyPulses(){
         int oldLang=language,oldLayout=layout;
         try{
+            doc.Clear();
             foreach(int lang in new[]{1,2,0}){
                 language=lang;
                 SetLayout(lang==0?3:Options.HoneycombLayout);
@@ -242,6 +243,7 @@ sealed partial class App {
                 if(slot<0 || HexLayout)throw new Exception("Missing direct-layout test key");
                 var loc=xy[slot];
                 Pointer(loc,Surface.Miss,true);
+                if(lang==0?firstCode!="a":doc.Text!=labels[slot])throw new Exception("Input missed on press lang="+lang+" count="+doc.Count+" code="+firstCode);
                 if(BoardPressAt(slot)<=0 || BoardPressAt(slot+1)!=0)
                     throw new Exception("Direct key press must drive one shared pulse");
                 Pointer(loc,Surface.Miss,false);

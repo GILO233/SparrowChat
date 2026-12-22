@@ -45,6 +45,7 @@ sealed partial class App {
     void Tip(string t){tip=t;tipUntil=Time+2;panelDirty=true;}
     bool continuing;
     void Change(bool continuation=false){
+        previewFirst=-1;
         if(quickInsertedText!=null && doc.Text!=quickInsertedText)quickInsertedText=null;
         CancelLeft();
         continuing=continuation;
@@ -117,10 +118,19 @@ sealed partial class App {
                 if(activity!=""){Tip("请先等待当前任务完成");return;}
                 if(doc.Count==0){Tip("尚未输入");return;}
                 if(osc){
-                    var message=doc.Text;
-                    if(message.Length>144){Tip("超过 144 字符，请缩短后发送");return;}
-                    try{sendChat(message);}catch(Exception){Tip("发送失败，请检查长度与连接");return;}
-                    Tip("已发出 OSC 请求");doc.Clear();
+                    // Cells retain spelling and edit history. Never rebuild the unsent suffix from plain text.
+                    int n=0,length=0;
+                    while(n<doc.Count && length+doc.At(n).Length<=Chatbox.MessageLimit)
+                        length+=doc.At(n++).Length;
+                    if(n==0){Tip("首个字符过长，请编辑后发送");return;}
+                    try{sendChat(doc.Text.Substring(0,length));}catch(Exception){Tip("发送失败，请检查长度与连接");return;}
+                    if(n==doc.Count){Tip("已发出 OSC 请求");doc.Clear();}
+                    else{
+                        int cursor=doc.Cursor;
+                        doc.ReplaceDictation(0,n,"");
+                        doc.Position(Math.Max(0,cursor-n));
+                        Tip("超出允许的最大长度，已分段发送并保留剩余文本");
+                    }
                 }else{Tip("本地预览 · 未发送");return;}
                 break;
             default:doc.Literal(k);break;
@@ -170,6 +180,9 @@ sealed partial class App {
                     heldKey=i;
                     if(ClickLayout)StartBoardPress(i);
                     if(KeyRepeat.CanRepeat(labels[i])){repeat.Start(HoldSource.Board,labels[i],Time);Command(labels[i]);}
+                    else if(RadialLayout)BeginRadial(i);
+                    else if(DoubleLayout)DoubleClickKey(labels[i]);
+                    else Command(labels[i]);
                 }else if(slip.Move(i)){CancelWork();typing.Edit(Time);drawing=true;Arrange();panelDirty=true;}
             }
         }else if(drawing){
@@ -180,9 +193,6 @@ sealed partial class App {
             int releaseMode=DirectPressMode;
             bool direct=ClickLayout;
             if(drawing && inside && slip.Complete){doc.Type(slip.Release());typing.Edit(Time);Change();}
-            else if(heldKey>=0 && heldKey==i && !KeyRepeat.CanRepeat(labels[i])){
-                if(RadialLayout)BeginRadial(i);else if(DoubleLayout)DoubleClickKey(labels[i]);else Command(labels[i]);
-            }
             ResetStroke();
             // A direct key leaves its hover intact on release, rather
             // than flashing off before the shared press pulse settles.
@@ -195,10 +205,13 @@ sealed partial class App {
                     pointing=true;lastPoint=preview?panelPoint:p;wasPanel=preview;
                 }
             }
-            var t=preview?panel:board;
-            var pt=preview?panelPoint:p;
-            if(preview || inside)dot.AlignCursor(t,pt);
-            bool visible=steam.Right.Valid && (preview || inside);
+            // The extra guide area is visual only. Keys and the real panel keep their hit bounds.
+            bool guide=preview || !inside && !drawing && heldKey<0 &&
+                panelPoint.X>=PreviewLeft && panelPoint.X<=PreviewRight &&
+                panelPoint.Y>=previewTop-160 && panelPoint.Y<PreviewExtra+(Basic?154:350)+160;
+            var t=guide?panel:board;
+            if(guide || inside)dot.AlignCursor(t,guide?panelPoint:p);
+            bool visible=steam.Right.Valid && (guide || inside);
             DrawPointer(t,visible);
         }
     }
@@ -296,16 +309,24 @@ sealed partial class App {
         }
         else CancelLeft();
         if(scan!=null)return;
+        var p=r.Valid?BoardPoint(r.Position,r.Origin,r.Direction,DoubleLayout):Surface.Miss;
+        var hit=r.Valid?panel.Hit(r.Origin,r.Direction):Surface.Miss;
+        bool force=Has(actions,PadMap.Preview);
+        bool overText=!Submenu && !drawing && heldKey<0 && InTextBox(hit) && (force || Hit(p)<0);
+        bool stickFree=r.Valid && r.StickBound && !trigger && !held && (keys&63)==0;
+        PreviewStick(r.Stick,overText && r.StickBound && !trigger && !held && (actions & ~(1<<PadMap.Preview))==0,Time);
         if(noticePages!=null && noticePages.Count>1)
-            noticePages.Stick(r.Stick,radial==null && r.Valid && r.StickBound && !trigger && !held && (keys&63)==0,Time);
+            noticePages.Stick(r.Stick,!overText && radial==null && stickFree,Time);
         if(radial!=null){
-            if(!r.Valid || !r.StickBound || trigger || held || (keys&63)!=0)CancelRight();
+            if(overText || !stickFree){
+                CancelRight();
+                if(stickFree && r.Stick.LengthSquared()<.09f)rightGesture=default;
+            }
             else RightGesture(r.Stick);
         }
         DispatchPad(actions,trigger,keys);
         if(!steam.Visible)return;
-        var p=r.Valid?BoardPoint(r.Position,r.Origin,r.Direction,DoubleLayout):Surface.Miss;
-        Pointer(p,r.Valid?panel.Hit(r.Origin,r.Direction):Surface.Miss,trigger,Has(actions,PadMap.Preview));
+        Pointer(p,hit,trigger,force);
         Repeat(Has(actions,repeat.Key=="空格"?PadMap.Space:PadMap.Delete),Has(actions,PadMap.Confirm));
     }
 }

@@ -69,9 +69,12 @@ sealed partial class App {
         var gate=new NeutralHandoff();
         gate.Begin(0);
         if(gate.Observe(.05f,false) || gate.Observe(.10f,true) || gate.Observe(.15f,false) ||
-           gate.Observe(.2f,true) || gate.Observe(.25f,true) || gate.Observe(.42f,true) ||
-           gate.Observe(.48f,true) || !gate.Observe(.54f,true) || gate.Pending)
+           gate.Observe(.2f,true) || gate.Observe(.25f,true) || gate.Observe(.35f,true) ||
+           gate.Observe(.41f,true) || !gate.Observe(.47f,true) || gate.Pending || gate.TimedOut)
             throw new Exception("Early or missed input handoff");
+        gate.Begin(1);
+        if(gate.Observe(1.499f,false) || !gate.Observe(1.5f,false) || gate.Pending || !gate.TimedOut)
+            throw new Exception("Stuck stick must time out at 500 ms");
         gate.Clear();
         if(gate.Started || gate.Pending)throw new Exception("Handoff reset");
         Log("Input handoff: deflection, release, bounce and slow polling passed");

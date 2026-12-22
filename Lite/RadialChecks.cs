@@ -39,7 +39,7 @@ sealed partial class App {
             int i=Array.IndexOf(labels,label);
             var p=xy[i];
             Pointer(p,Surface.Miss,true);
-            if(drawing || BoardPressAt(i)<=0)throw new Exception("Unexpected glide");
+            if(radial==null || radial.Prefix!=label || drawing || BoardPressAt(i)<=0)throw new Exception("Unexpected glide");
             Pointer(p,Surface.Miss,false);
             if(labels[i]!=label || radial.Prefix!=label)throw new Exception("Moved "+label);
         }
