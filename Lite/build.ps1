@@ -45,7 +45,7 @@ foreach($dirName in $targets){
     [IO.File]::WriteAllText("$engine/build/vrwl.schema.yaml",$light,[Text.UTF8Encoding]::new($false))
     Copy-Item "$out/WindowsPinyin.exe" $engine
     if($dirName -eq 'BuildRelease' -and ((Test-Path "$engine/*.gram") -or (Test-Path "$target/Data/Ice"))){throw 'Use a clean release directory'}
-    Copy-Item Lite/CheckNetwork.cmd,Assets/Plugins/x86_64/openvr_api.dll,Assets/StreamingAssets/OpenVR-LICENSE.txt $target
+    Copy-Item Lite/GoogleSpeech-LICENSE.txt,Lite/CheckNetwork.cmd,Assets/Plugins/x86_64/openvr_api.dll,Assets/StreamingAssets/OpenVR-LICENSE.txt $target
     Copy-Item Lite/TabIcon.png "$target/Data/SteamVR"
     if($dirName -eq 'BuildRelease'){
         Copy-Item Lite/keyboard.vrmanifest $target

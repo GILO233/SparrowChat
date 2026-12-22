@@ -11,7 +11,8 @@ public sealed class Options {
     public decimal Temperature=0.3m;
     internal const int HoneycombLayout=0,RadialLayoutId=4;
     public int Layout=RadialLayoutId,Version=4,ChineseEngine;
-    public bool Vision,CopyPhrase;
+    public bool Vision,CopyPhrase,AppendTranslation,GoogleSpeech;
+    public string GoogleLanguage="zh-CN";
     public string[] Phrases=new string[8];
     public string VisionModel="",VisionUrl="https://api.openai.com/v1",VisionKey="";
     public Options ForVision(){

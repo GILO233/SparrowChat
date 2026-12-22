@@ -233,14 +233,15 @@ sealed partial class App {
             if(s.work!=null || s.translation!="视觉译文" || s.source!="")throw new Exception("Direct vision");
             PaintScan(s);Log("Vision cropped PNG and single request passed");
             s.vision=false;
-            MinimizeScan(s);
+            ScanPress(s,new Point(810,40));
+            if(noticeHidden || !HasTranslation)throw new Exception("Hide must keep notice");
             if(scan!=null || photoNotice!=s || s.frame!=null || s.preview!=null || s.page!=null)throw new Exception("Retained capture");
             RestoreDetail();s.page=new Surface("TestScan",1440,1200);PaintScan(s);
             if(!s.detail || s.translation!="视觉译文")throw new Exception("Missing full result");
             ParkScan();BackAction();ParkScan();
             if(!noticeHidden || !HasTranslation || s.translation!="视觉译文")throw new Exception("Hidden translation");
             Log("Park OCR and translation, restore completed result and respect explicit hide passed");
-            RestoreDetail();LeaveScanPage(s);
+            RestoreDetail();ScanPress(s,new Point(1290,40));
             if(scan!=null || photoNotice!=null || doc.Text!=draft)throw new Exception("Close photoNotice");
             blockButtons=false;
         }

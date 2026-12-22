@@ -7,7 +7,7 @@ repo=Path(__file__).resolve().parents[2]
 src=repo/"BuildRelease"
 out=repo/"obj"/"Installer"
 out.mkdir(parents=True,exist_ok=True)
-version="0.60.3"
+version="0.60.4"
 target=out/"setup.msi"
 target.parent.mkdir(exist_ok=True)
 os.chdir(out)
@@ -37,7 +37,7 @@ def stream(name,path):
 
 # Explicit allowlist: never collect a developer's settings, logs, keys, or add-on models.
 folders={
-"":"SparrowChat.exe SparrowGlide.dll PinyinD3D.dll SparrowOcr.dll PinyinMetrics.exe openvr_api.dll OpenVR-LICENSE.txt keyboard.vrmanifest FirstRun.txt",
+"":"SparrowChat.exe SparrowGlide.dll PinyinD3D.dll SparrowOcr.dll PinyinMetrics.exe openvr_api.dll OpenVR-LICENSE.txt keyboard.vrmanifest FirstRun.txt GoogleSpeech-LICENSE.txt",
 "Data":"",
 "Data/Kuaizi":"GPL-3.0.txt LGPL-3.0.txt NOTICE.txt Latin.cs Slip.cs",
 "Data/SteamVR":"actions.json touch.json TabIcon.png",
@@ -98,12 +98,16 @@ table("Shortcut","Shortcut:s72 Directory_:s72 Name:l128 Component_:s72 Target:s7
  ("OpenApp","ProgramMenuFolder","SPARROW|SparrowChat","C001","[#F001]","","SparrowChat","","","",1,"APPDIR")])
 table("Upgrade","UpgradeCode:s38 VersionMin:S20 VersionMax:S20 Language:S255 Attributes:i4 Remove:S255 ActionProperty:s72","UpgradeCode VersionMin VersionMax Language Attributes",[(guid("upgrade"),"0.0.0",version,"",256,"","PREVIOUS"),(guid("upgrade"),version,"","",2,"","NEWER")])
 table("LaunchCondition","Condition:s255 Description:l255","Condition",[("Installed OR (VersionNT64 AND NOT NEWER)","Requires 64-bit Windows. Uninstall a newer version before downgrading.")])
-table("CustomAction","Action:s72 Type:i2 Source:S72 Target:S255","Action",[("UnregisterVR",82,"F001","-uninstall")])
-seq="FindRelatedProducts:25 LaunchConditions:100 CostInitialize:800 FileCost:900 CostFinalize:1000 InstallValidate:1400 InstallInitialize:1500 RemoveExistingProducts:1510 ProcessComponents:1600 UnpublishFeatures:1800 UnregisterVR:2000 RemoveShortcuts:3200 RemoveFiles:3500 InstallFiles:4000 CreateShortcuts:4500 WriteRegistryValues:5000 RegisterUser:6000 RegisterProduct:6100 PublishFeatures:6300 PublishProduct:6400 InstallFinalize:6600"
+# Recover the actual per-user install directory before MSI resolves file paths.
+table("RegLocator","Signature_:s72 Root:i2 Key:s255 Name:S255 Type:i2","Signature_",
+      [("SavedFolder",1,r"Software\SparrowChat\Files","Location",18)])
+table("AppSearch","Property:s72 Signature_:s72","Property Signature_",[("SAVEDFOLDER","SavedFolder")])
+table("CustomAction","Action:s72 Type:i2 Source:S72 Target:S255","Action",[("RestoreFolder",51,"APPDIR","[SAVEDFOLDER]"),("UnregisterVR",82,"F001","-uninstall")])
+seq="FindRelatedProducts:25 AppSearch:50 RestoreFolder:60 LaunchConditions:100 CostInitialize:800 FileCost:900 CostFinalize:1000 InstallValidate:1400 InstallInitialize:1500 RemoveExistingProducts:1510 ProcessComponents:1600 UnpublishFeatures:1800 UnregisterVR:2000 RemoveShortcuts:3200 RemoveFiles:3500 InstallFiles:4000 CreateShortcuts:4500 WriteRegistryValues:5000 RegisterUser:6000 RegisterProduct:6100 PublishFeatures:6300 PublishProduct:6400 InstallFinalize:6600"
 seq=seq.replace("RemoveShortcuts:3200","RemoveRegistryValues:2600 RemoveShortcuts:3200")
 cols="Action:s72 Condition:S255 Sequence:I2"
-table("InstallExecuteSequence",cols,"Action",[(a,'REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE' if a=="UnregisterVR" else "",n) for a,n in (v.split(":") for v in seq.split())])
-table("InstallUISequence",cols,"Action",[("FindRelatedProducts","",25),("LaunchConditions","",100),("CostInitialize","",800),("FileCost","",900),("CostFinalize","",1000),("ExecuteAction","",1300)])
+table("InstallExecuteSequence",cols,"Action",[(a,'REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE' if a=="UnregisterVR" else "Installed AND SAVEDFOLDER" if a=="RestoreFolder" else "",n) for a,n in (v.split(":") for v in seq.split())])
+table("InstallUISequence",cols,"Action",[("FindRelatedProducts","",25),("AppSearch","",50),("RestoreFolder","Installed AND SAVEDFOLDER",60),("LaunchConditions","",100),("CostInitialize","",800),("FileCost","",900),("CostFinalize","",1000),("ExecuteAction","",1300)])
 table("AdminExecuteSequence",cols,"Action",[(a,"",n) for a,n in (v.split(":") for v in "CostInitialize:800 FileCost:900 CostFinalize:1000 InstallValidate:1400 InstallInitialize:1500 InstallAdminPackage:3900 InstallFiles:4000 InstallFinalize:6600".split())])
 stream("payload.cab",out/"payload.cab")
 check(api.MsiDatabaseCommit(db));api.MsiCloseHandle(db)

@@ -64,8 +64,44 @@ sealed partial class App {
                 }
                 const string ali="https://dashscope.aliyuncs.com/compatible-mode/v1",deep="https://api.deepseek.com",
                     silicon="https://api.siliconflow.cn/v1",open="https://api.openai.com/v1";
-                ComboBox Presets(Control parent,string title,int y,int width,TextBox address,TextBox name,TextBox secret,
+                ComboBox ModelField(Control parent,string title,string value,int x,int y,int width=268){
+                    Caption(parent,title,x,y,117,Muted);
+                    var box=new ComboBox{DropDownStyle=ComboBoxStyle.DropDown,Text=value,
+                        ForeColor=Color.White,BackColor=Slate,FlatStyle=FlatStyle.Flat,DropDownWidth=390,MaxDropDownItems=10};
+                    box.SetBounds(x,y+32,width,30);parent.Controls.Add(box);return box;
+                }
+                var hint=Caption(f,"",198,411,350,Muted);
+                ComboBox Presets(Control parent,string title,int y,int width,TextBox address,ComboBox name,TextBox secret,
                     params (string label,string endpoint,string model)[] entries){
+                    var fetch=ButtonAt(parent,"获取模型列表",422,y,144);fetch.Height=28;
+                    CancellationTokenSource pending=null;
+                    void ResetList(){
+                        pending?.Cancel();
+                        if(name.Items.Count==0)return;
+                        string manual=name.Text;name.Items.Clear();name.Text=manual;
+                    }
+                    address.TextChanged+=(s,e)=>ResetList();
+                    secret.TextChanged+=(s,e)=>ResetList();
+                    name.EnabledChanged+=(s,e)=>fetch.Enabled=name.Enabled;
+                    parent.VisibleChanged+=(s,e)=>{if(!parent.Visible)pending?.Cancel();};
+                    fetch.Click+=async(s,e)=>{
+                        if(pending!=null){pending.Cancel();return;}
+                        using(var request=CancellationTokenSource.CreateLinkedTokenSource(token.Token)){
+                            pending=request;request.CancelAfter(15000);fetch.Text="取消获取";
+                            try{
+                                var ids=await CloudApi.Models(address.Text,secret.Text,request.Token);
+                                if(f.IsDisposed || request.IsCancellationRequested || !fetch.Visible)return;
+                                string manual=name.Text;
+                                name.BeginUpdate();
+                                try{name.Items.Clear();name.Items.AddRange(ids);name.Text=manual;}
+                                finally{name.EndUpdate();}
+                                hint.Text="共 "+ids.Length+" 个模型，请选择支持当前功能的模型";
+                                if(name.Enabled){name.Focus();name.DroppedDown=true;}
+                            }catch(Exception ex){
+                                if(!f.IsDisposed && fetch.Visible)hint.Text=request.IsCancellationRequested?"获取已取消或超时":CloudApi.Describe(ex);
+                            }finally{pending=null;if(!f.IsDisposed)fetch.Text="获取模型列表";}
+                        }
+                    };
                     int Match()=>Array.FindIndex(entries,x=>x.endpoint==address.Text.Trim().TrimEnd('/') && x.model==name.Text.Trim())+1;
                     var namesList=new string[entries.Length+1];namesList[0]="自定义";
                     for(int i=0;i<entries.Length;i++)namesList[i+1]=entries[i].label;
@@ -88,7 +124,6 @@ sealed partial class App {
                 var side=new Panel{BackColor=Slate};side.SetBounds(0,0,166,468);f.Controls.Add(side);
                 Caption(side,Options.PreviewBuild?"雀语 · 测试版":"SparrowChat",16,19,145,Teal);
                 var pages=new Panel[7];var tabs=new Button[7];
-                var hint=Caption(f,"",198,411,350,Muted);
                 int currentPage=0;
                 void Page(int n){
                     currentPage=n;
@@ -248,7 +283,7 @@ sealed partial class App {
                 var destination=Pick(photo,"默认翻译目标",StandardTargets,DefaultTarget(options.ScanTarget),408,44,158);
                 var localPanel=new Panel();localPanel.SetBounds(0,0,574,378);photo.Controls.Add(localPanel);
                 var aiPanel=new Panel();aiPanel.SetBounds(0,0,574,378);photo.Controls.Add(aiPanel);
-                var visionModel=Field(aiPanel,"模型名称",options.VisionModel,298,114,268);
+                var visionModel=ModelField(aiPanel,"模型名称",options.VisionModel,298,114,268);
                 var visionUrl=Field(aiPanel,"API 地址",options.VisionUrl,0,184,566);
                 var visionKey=Field(aiPanel,"API Key",options.VisionKey,0,254,566);
                 visionKey.UseSystemPasswordChar=true;
@@ -309,7 +344,9 @@ sealed partial class App {
                 }
                 vision.SelectedIndexChanged+=(s,e)=>PhotoMode();photo.VisibleChanged+=(s,e)=>PhotoMode();PhotoMode();
                 var t=pages[1];var v=pages[2];
-                var model=Field(t,"模型名称",options.Chat,298,44);
+                var replaceText=new CheckBox{Text="翻译后用译文替换原文",Checked=!options.AppendTranslation};
+                replaceText.SetBounds(298,0,268,30);t.Controls.Add(replaceText);
+                var model=ModelField(t,"模型名称",options.Chat,298,44);
                 var url=Field(t,"API 地址",options.Url,0,114,566);
                 var key=Field(t,"API Key",options.Key,0,184,566);key.UseSystemPasswordChar=true;
                 var service=Presets(t,"翻译模型预设",44,268,url,model,key,
@@ -324,13 +361,20 @@ sealed partial class App {
                 temp.SetBounds(298,286,268,30);t.Controls.Add(temp);
                 var test=ButtonAt(t,"测试翻译",0,337,114);
                 var result=Caption(t,"发送一句问候语，可能产生 API 费用。",128,339,440,Muted);
-                var mode=Pick(v,"语音输入类型",new[]{"Windows 语音识别","API 语音识别","第三方语音输入法"},options.ThirdParty?2:options.Cloud?1:0,0,44,215);
+                var mode=Pick(v,"语音输入类型",new[]{"Windows 语音识别","API 语音识别","第三方语音输入法","Google 语音识别"},options.ThirdParty?2:options.GoogleSpeech?3:options.Cloud?1:0,0,44,215);
                 var trigger=Pick(v,"激活方式",new[]{"按住说话","按下切换","自动结束"},options.VoiceTriggerMode,230,44,145);
                 var windows=Caption(v,"使用 Windows 在线听写，文字随识别结果更新。",0,128,566,Muted);
                 var note=Caption(v,"使用当前系统输入语言，听写时使用独立置顶接收窗。",0,162,566,Muted);
                 var api=new Panel();api.SetBounds(0,114,576,265);v.Controls.Add(api);
 
-                var speech=Field(api,"模型名称",options.Speech,298,0);
+                var google=new Panel();google.SetBounds(0,0,570,214);api.Controls.Add(google);
+                var voiceTags=new[]{"zh-CN","zh-TW","yue-Hant-HK","en-US","ja-JP","ko-KR","fr-FR","de-DE","es-ES"};
+                var spokenLang=Pick(google,"识别语言",new[]{"普通话","中文（台湾）","粤语","英语","日语","韩语","法语","德语","西班牙语"},
+                    Math.Max(0,Array.IndexOf(voiceTags,options.GoogleLanguage)),0,0);
+                Caption(google,"录音将通过未加密的 HTTP 发送给 Google，请勿口述敏感信息。",0,83,566,Muted);
+                Caption(google,"使用旧版共享接口，无需填写密钥，可能限流或停止服务。",0,126,566,Muted);
+                google.BringToFront();
+                var speech=ModelField(api,"模型名称",options.Speech,298,0);
                 var audioUrl=Field(api,"API 地址",options.VoiceUrl,0,70,566);
                 var audioKey=Field(api,"API Key",options.VoiceKey,0,140,566);audioKey.UseSystemPasswordChar=true;
                 var asr=Presets(api,"语音模型预设",0,268,audioUrl,speech,audioKey,
@@ -399,11 +443,14 @@ sealed partial class App {
                 void Toggle(){
 
                     note.Text=new[]{"按住语音键或持续推向话筒，松开结束。","按一次开始，再按一次结束。","停顿后等待最终文字；也可以再按一次结束。"}[trigger.SelectedIndex];
+                    google.Visible=mode.SelectedIndex==3;
+                    if(mode.SelectedIndex==3)google.BringToFront();
+                    if(voiceTest==null)voiceResult.Text=mode.SelectedIndex==3?"录制并上传默认麦克风的声音。":"录制并上传默认麦克风的声音，可能产生费用。";
                     api.Visible=apiMode();third.Visible=mode.SelectedIndex==2;
                     if(currentPage==2)hint.Text=apiMode()?"密钥明文保存，修改地址将清空密钥框。":"";
                     windows.Visible=note.Visible=mode.SelectedIndex==0;
                 }
-                bool apiMode()=>mode.SelectedIndex==1;
+                bool apiMode()=>mode.SelectedIndex==1 || mode.SelectedIndex==3;
                 void RefreshVoiceChoices(){
                     int selected=(int)Options.VoiceMode(mode.SelectedIndex==2,trigger.SelectedIndex);
                     // Change only the third item; never expose an invalid SelectedIndex
@@ -413,18 +460,18 @@ sealed partial class App {
                     }else if(mode.SelectedIndex==2 && trigger.Items.Count==2)trigger.Items.Add("自动结束");
                     Toggle();
                 }
-                mode.SelectedIndexChanged+=(s,e)=>RefreshVoiceChoices();
+                mode.SelectedIndexChanged+=(s,e)=>{voiceTest?.Cancel();RefreshVoiceChoices();};
                 v.VisibleChanged+=(s,e)=>Toggle();RefreshVoiceChoices();
                 Options Current()=>new Options{OscPort=(int)port.Value,ChineseEngine=enginePick.SelectedIndex,Phrases=Array.ConvertAll(phraseFields,x=>x.Text),CopyPhrase=copyPhrase.Checked,Buttons=Array.ConvertAll(mappings,b=>PadMap.Id(b.SelectedIndex)),Url=url.Text.Trim(),Key=key.Text.Trim(),Chat=model.Text.Trim(),Target=target.Text.Trim(),
-                    Temperature=temp.Value,VoiceUrl=audioUrl.Text.Trim(),VoiceKey=audioKey.Text.Trim(),Cloud=apiMode(),
+                    AppendTranslation=!replaceText.Checked,GoogleSpeech=mode.SelectedIndex==3,GoogleLanguage=voiceTags[spokenLang.SelectedIndex],Temperature=temp.Value,VoiceUrl=audioUrl.Text.Trim(),VoiceKey=audioKey.Text.Trim(),Cloud=apiMode(),
                     ThirdParty=mode.SelectedIndex==2,VoiceKeyCode=(int)Combo(),VoiceTriggerMode=trigger.SelectedIndex,VoiceEndWaitSeconds=options.VoiceEndWaitSeconds,VoiceIdleSeconds=options.VoiceIdleSeconds,
                     Speech=speech.Text.Trim(),Typing=typing.Checked,ShareInput=!claim.Checked,Layout=LayoutIds[keyboard.SelectedIndex],
                     Vision=vision.SelectedIndex==1,VisionModel=visionModel.Text.Trim(),VisionUrl=visionUrl.Text.Trim(),VisionKey=visionKey.Text.Trim(),ScanLanguage=SourceTag(),ScanTarget=StandardTargets[destination.SelectedIndex]};
                 testVoice.Click+=async(s,e)=>{
                     if(voiceTest!=null){voiceTest.Cancel();return;}
                     var o=Current();
-                    if(o.VoiceKey=="" || o.Speech==""){voiceResult.Text="请填写语音模型名称和 API Key";return;}
-                    try{o.Endpoint(true);}catch{voiceResult.Text="请检查语音 API 地址";return;}
+                    if(!o.GoogleSpeech && (o.VoiceKey=="" || o.Speech=="")){voiceResult.Text="请填写语音模型名称和 API Key";return;}
+                    try{if(!o.GoogleSpeech)o.Endpoint(true);}catch{voiceResult.Text="请检查语音 API 地址";return;}
                     using(var cancelTest=CancellationTokenSource.CreateLinkedTokenSource(token.Token)){
                         voiceTest=cancelTest;var ct=cancelTest.Token;
                         testVoice.Text="取消测试";asr.Enabled=speech.Enabled=audioUrl.Enabled=audioKey.Enabled=false;
@@ -556,8 +603,8 @@ sealed partial class App {
                         try{o.ForVision().Endpoint(false);}catch{Page(4);MessageBox.Show(f,"请检查拍照翻译 API 地址");return;}
                         if(o.VisionModel==""){Page(4);MessageBox.Show(f,"请填写视觉模型名称");return;}
                     }
-                    if(o.Cloud){
-                        try{o.Endpoint(true);}catch{Page(2);MessageBox.Show(f,"请检查语音 HTTPS 地址");return;}
+                    if(o.Cloud && !o.GoogleSpeech){
+                        try{if(!o.GoogleSpeech)o.Endpoint(true);}catch{Page(2);MessageBox.Show(f,"请检查语音 HTTPS 地址");return;}
                         if(o.Speech=="" || o.VoiceKey==""){Page(2);MessageBox.Show(f,"请填写语音模型和密钥");return;}
                     }
                     bool saved=true;
@@ -623,7 +670,10 @@ sealed partial class App {
                                 imagePreset.SelectedIndex=1;
                                 if(Current().VisionUrl!=Options.Zhipu || Current().VisionModel!="glm-4.6v-flash")throw new Exception("Vision preset");
                             }
-                            if(n==3){mode.SelectedIndex=1;asr.SelectedIndex=2;
+                            if(n==3){
+                                mode.SelectedIndex=3;
+                                if(!Current().Cloud || !Current().GoogleSpeech || !google.Visible)throw new Exception("Google mode");
+                                mode.SelectedIndex=1;asr.SelectedIndex=2;
                                 if(Current().VoiceUrl!=silicon || Current().Speech!="FunAudioLLM/SenseVoiceSmall")throw new Exception("Speech preset");
                                 if(trigger.Items.Count!=2 || shortcutHeading.Visible)throw new Exception("API voice mode and shortcut heading policy");}
                             if(n==4){

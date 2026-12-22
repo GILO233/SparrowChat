@@ -14,6 +14,35 @@ public static partial class CloudApi {
     public sealed class Request {public decimal temperature;public string model;public Message[] messages;}
     public sealed class Choice {public Message message=null;}
     public sealed class Response {public Choice[] choices=null;public string text=null;}
+    public sealed class ModelInfo {public string id=null;}
+    public sealed class ModelList {public ModelInfo[] data=null;}
+    internal static async Task<string[]> Models(string address,string key,CancellationToken token,HttpClient transport=null){
+        Uri endpoint;
+        try{endpoint=new Options{Url=address}.Endpoint(false);}
+        catch{throw new FeatureError("请检查 API 地址");}
+        string root=endpoint.AbsoluteUri.Substring(0,endpoint.AbsoluteUri.Length-"/chat/completions".Length);
+        if(root.EndsWith("/models",StringComparison.OrdinalIgnoreCase))throw new FeatureError("请填写服务地址，去掉 /models");
+        using(var request=new HttpRequestMessage(HttpMethod.Get,root+"/models")){
+            key=key.Trim();
+            foreach(char c in key)if(c<=32 || c>=127)throw new FeatureError("请检查密钥格式");
+            if(key!="")request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",key);
+            using(var reply=await (transport??WorkerHttp.Client).SendAsync(request,token).ConfigureAwait(false)){
+                if(!reply.IsSuccessStatusCode){
+                    int code=(int)reply.StatusCode;
+                    if(code==404 || code==405)throw new FeatureError("未找到模型列表，请手动填写模型 ID");
+                    throw new FeatureError(HttpError(endpoint.Host,code,await reply.Content.ReadAsStringAsync().ConfigureAwait(false)));
+                }
+                var names=new System.Collections.Generic.SortedSet<string>(StringComparer.Ordinal);
+                using(var stream=await reply.Content.ReadAsStreamAsync().ConfigureAwait(false)){
+                    var list=(ModelList)new DataContractJsonSerializer(typeof(ModelList)).ReadObject(stream);
+                    if(list?.data!=null)foreach(var item in list.data)
+                        if(!string.IsNullOrWhiteSpace(item?.id))names.Add(item.id.Trim());
+                }
+                if(names.Count==0)throw new FeatureError("未获取到模型，请手动填写模型 ID");
+                return new System.Collections.Generic.List<string>(names).ToArray();
+            }
+        }
+    }
     static class WorkerHttp {
         static WorkerHttp(){} // Initialize on the first actual HTTP send, not a settings/helper call.
         internal static readonly HttpClient Client=new HttpClient(new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false,AutomaticDecompression=DecompressionMethods.GZip|DecompressionMethods.Deflate}){
@@ -56,7 +85,9 @@ public static partial class CloudApi {
     }
     public static async Task<string> Run(Options o,string text,byte[] wave,CancellationToken token,HttpClient transport=null,bool ocr=false,byte[] png=null){
         bool voice=wave!=null;
-        try{return await Send(png==null?o:o.ForVision(),text,wave,token,transport,ocr,png).ConfigureAwait(false);}
+        try{
+            if(voice && o.GoogleSpeech)return await GoogleRecognize(o.GoogleLanguage,wave,token,transport).ConfigureAwait(false);
+            return await Send(png==null?o:o.ForVision(),text,wave,token,transport,ocr,png).ConfigureAwait(false);}
         catch(Exception error){
             if(transport==null && !token.IsCancellationRequested)
                 NetworkCheck.Trace(voice?"Speech":png!=null?"Vision":ocr?"OCRTranslation":"Translation",error);

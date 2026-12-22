@@ -110,7 +110,7 @@ sealed partial class App {
     int scanLang,scanTarget=Array.IndexOf(StandardTargets,"简体中文");
     static readonly Rectangle languageButton=new Rectangle(24,14,320,64),
         targetButton=new Rectangle(361,14,320,64),retakeButton=new Rectangle(963,14,218,64),
-        closeButton=new Rectangle(1198,14,218,64);
+        hideButton=new Rectangle(728,14,218,64),closeButton=new Rectangle(1198,14,218,64);
     static readonly Rectangle copyOriginal=new Rectangle(24,1110,219,70),copyTranslated=new Rectangle(1197,1110,219,70);
     static void ReadVisionResult(ScanSession s){
         const string marker="<<<SOURCE>>>";
@@ -230,6 +230,7 @@ sealed partial class App {
         catch{return tag;}
     }
     void ScanPress(ScanSession s,Point p){
+        if(s.detail && hideButton.Contains(p)){MinimizeScan(s);return;}
         if(closeButton.Contains(p)){LeaveScanPage(s);return;}
         if(retakeButton.Contains(p)){
             CancelScanTask(s);s.detail=false;
@@ -257,17 +258,26 @@ sealed partial class App {
     }
     void PaintScan(ScanSession s){
         using(var g=s.page.Paint()){
-            g.Clear(Ink);
-            void Button(Rectangle r,string label){
-                Pill(g,r.X+r.Width/2,r.Y+r.Height/2,r.Width,r.Height,15,Slate);
-                TextAt(g,label,r.X+r.Width/2,r.Y+r.Height/2,r.Width-16,28,Ice);
+            g.Clear(s.detail?Color.Transparent:Ink);
+            if(s.detail){
+                Pill(g,720,600,1440,1200,42,Ink);
+                Pill(g,720,598,1392,996,28,Color.FromArgb(23,40,61));
             }
-            if(s.detail)TextAt(g,"识屏翻译  ·  "+StandardTargets[scanTarget],238,46,436,29,Ice);
+            void Button(Rectangle r,string label){
+                bool accent=s.detail && r==hideButton;
+                Pill(g,r.X+r.Width/2,r.Y+r.Height/2,r.Width,r.Height,18,accent?Teal:Slate);
+                TextAt(g,label,r.X+r.Width/2,r.Y+r.Height/2,r.Width-16,28,accent?Ink:Ice);
+            }
+            if(s.detail){
+                TextAt(g,"拍照翻译",129,46,190,35,Ice);
+                TextAt(g,StandardTargets[scanTarget],345,46,220,27,Teal);
+                Button(hideButton,"隐藏");
+            }
             else{
                 Button(languageButton,s.vision?"AI 自动识别":"原文  "+LocalName(installedOcr[scanLang]));
                 Button(targetButton,"译文  "+StandardTargets[scanTarget]);
             }
-            Button(retakeButton,"重新截屏");Button(closeButton,s.detail?"关闭":"退出");
+            Button(retakeButton,"重新截屏");Button(closeButton,"退出");
             if(s.detail && s.translation==""){
                 TextAt(g,s.work==null?"翻译未完成":"正在处理选区",720,585,1240,38,Ice);
             }else if(s.translation==""){
@@ -288,16 +298,23 @@ sealed partial class App {
                 using(var main=new SolidBrush(Ice))using(var sub=new SolidBrush(Muted)){
                     float h=g.MeasureString(s.translation,font,1280).Height;
                     float sh=g.MeasureString(s.source,small,1280).Height;
-                    s.scrollMax=Math.Max(0,h+sh+190-1000);
+                    s.scrollMax=Math.Max(0,h+sh+(s.source==""?135:245)-990);
                     s.scroll=Math.Min(Math.Max(0,s.scroll),s.scrollMax);
                     g.SetClip(new Rectangle(40,106,1360,1000));
-                    float y=120-s.scroll;
+                    float y=141-s.scroll;
                     TextAt(g,"译文",120,y+20,100,27,Mint);
                     g.DrawString(s.translation,font,main,new RectangleF(80,y+56,1280,h+15));
                     y+=h+110;
-                    if(s.source!="")TextAt(g,"原文",120,y+20,100,27,Mint);
+                    if(s.source!=""){
+                        Pill(g,720,y-21,1280,2,1,Slate);
+                        TextAt(g,"原文",120,y+20,100,27,Muted);
+                    }
                     g.DrawString(s.source,small,sub,new RectangleF(80,y+56,1280,sh+15));
                     g.ResetClip();
+                    if(s.scrollMax>0){
+                        float thumb=Math.Max(56,925*990/(990+s.scrollMax));
+                        Pill(g,1388,135+thumb/2+(925-thumb)*s.scroll/s.scrollMax,7,thumb,3,Teal);
+                    }
                 }
             }
             if(s.translation!=""){
@@ -346,7 +363,7 @@ sealed partial class App {
         if(s.detail && s.page==null){
             foreach(var surface in surfaces)surface.Draw(false);
             s.page=new Surface("Scan",1440,1200);s.page.Connect(2);
-            s.page.Place(s.savedCenter??(steam.Eye+steam.Forward*.96f),steam.Eye,1.42f);
+            s.page.Place(s.savedCenter??(steam.Eye+steam.Forward*.96f),steam.Eye,1.12f);
         }
         if(!s.detail && s.frame==null){
             if(s.view==IntPtr.Zero){

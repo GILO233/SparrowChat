@@ -108,7 +108,7 @@ sealed partial class App {
         if(job!=null && dictating && !translate){Tip("正在完成听写");return;}
         if(job!=null){StopFeatures();Tip("已取消");return;}
         if(translate && string.IsNullOrWhiteSpace(doc.Text)){Tip("请先输入要翻译的文字");return;}
-        if((translate || options.Cloud) && string.IsNullOrWhiteSpace(translate?options.Key:options.VoiceKey)){
+        if((translate || options.Cloud && !options.GoogleSpeech) && string.IsNullOrWhiteSpace(translate?options.Key:options.VoiceKey)){
             Tip(translate?"请填写翻译 API Key":"请填写语音 API Key");return;
         }
         if(translate){OpenLanguages();return;}
@@ -146,6 +146,9 @@ sealed partial class App {
         while(it.MoveNext())doc.Literal(it.GetTextElement());
         Change();typing.Edit(Time);
     }
+    internal static string TranslationText(string original,string translated,bool append){
+        return append?original+" "+translated:translated;
+    }
     void FeatureFrame(){
         if(!KeyboardOpen){StopFeatures();return;}
         if(autoReception && !OneShotVoice)ResetAutoVoice();
@@ -165,7 +168,11 @@ sealed partial class App {
                     PumpVoice();
                 }else if(string.IsNullOrEmpty(value))Tip("未收到译文");
                 else if(value.IndexOf('\0')>=0 || value.Length>144)Tip("结果无效或超过 144 字符，保留原文");
-                else{InsertResult(value,true);Tip("已翻译 · 尚未发送");}
+                else{
+                    string result=TranslationText(doc.Text,value,options.AppendTranslation);
+                    if(result.Length>144)Tip("原文和译文合计 "+result.Length+" 字符，超过 144 上限，已保留原文");
+                    else{InsertResult(result,true);Tip("已翻译 · 尚未发送");}
+                }
             }catch(FeatureError e){CancelWork();Tip(e.Message);}
             catch(OperationCanceledException){CancelWork();Tip("请求超时");}
             catch(Exception err){CancelWork();Tip(CloudApi.Describe(err));}

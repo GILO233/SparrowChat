@@ -10,6 +10,11 @@ using System.Windows.Forms;
 sealed partial class App {
     sealed class MockApi:HttpMessageHandler {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage msg,CancellationToken token){
+            if(msg.Method==HttpMethod.Get){
+                if(msg.RequestUri.AbsolutePath!="/v1/models" || msg.Headers.Authorization?.Parameter!="mock")
+                    throw new Exception("Model endpoint or authentication");
+                return new HttpResponseMessage{Content=new StringContent("{\"data\":[{\"id\":\"z\"},{\"id\":\"a\"},{\"id\":\"a\"}]}")};
+            }
             var body=await msg.Content.ReadAsStringAsync().ConfigureAwait(false);
             bool glm=msg.RequestUri.Host=="open.bigmodel.cn";
             string root=glm?"/api/paas/v4":"/v1";
@@ -407,6 +412,17 @@ sealed partial class App {
         Log("Custom port, broken profile, microphone retry and model fallback passed");
     }
     int VerifyFeatures(){
+        var google=new Options{GoogleSpeech=true,Cloud=true,AppendTranslation=true,GoogleLanguage="en-US"};
+        var restored=Options.Decode(Options.Encode(google)).Upgrade();
+        if(!restored.GoogleSpeech || !restored.AppendTranslation || restored.GoogleLanguage!="en-US" ||
+           new Options().AppendTranslation || TranslationText("你好","Hello",false)!="Hello" ||
+           TranslationText("你好","Hello",true)!="你好 Hello")throw new Exception("Translation settings");
+        if(CloudApi.ReadGoogle("{\"result\":[]}\n{\"result\":[{\"alternative\":[{\"transcript\":\"你好\"},{\"transcript\":\"错\"}]}]}")!="你好")
+            throw new Exception("Google recognition");
+        using(var catalog=new HttpClient(new MockApi()))
+            foreach(var endpoint in new[]{"https://example.org/v1/","https://example.org/v1/chat/completions","https://example.org/v1/audio/transcriptions"})
+                if(string.Join(",",CloudApi.Models(endpoint,"mock",CancellationToken.None,catalog).GetAwaiter().GetResult())!="a,z")
+                    throw new Exception("Model list");
         VerifyReleaseSettings();
         VerifyRegistration();
         if(!CloudApi.HttpError("open.bigmodel.cn",429,"{\"error\":{\"code\":\"1305\"}}").Contains("模型繁忙") ||
