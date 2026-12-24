@@ -34,6 +34,7 @@ sealed partial class App {
     void ExitQuick(bool edit){
         if(!Quick)return;
         ResetAutoVoice();CancelWork();ClearVoiceFeedback();Sync(false);
+        bool alreadyTranslated=TranslatedRemainder;
         string text=doc.Text;
         doc=savedDraft;savedDraft=null;
         if(edit && !string.IsNullOrWhiteSpace(text)){
@@ -41,6 +42,7 @@ sealed partial class App {
             doc.ReplaceDictation(quickInsertStart,0,text);
             quickInsertCount=doc.Cursor-quickInsertStart;
             quickInsertedText=doc.Text;
+            if(alreadyTranslated && text==doc.Text)MarkRemainder();
         }
         steam?.EndVoice(edit);
         panel.Draw(false);panel.DropTextures();panel.ReleaseBitmap();
@@ -65,11 +67,13 @@ sealed partial class App {
     void SendQuick(){
         tip="";tipUntil=0;
         Command("发送");
+        if(Sending)return;
         if(doc.Count==0){ExitQuick(false);return;}
         FailQuick(!osc?"OSC 已关闭，开启后再按语音键发送":
             tip!=""?tip:"发送失败，再按语音键重试");
     }
     void AdvanceQuick(bool edit,bool toggle){
+        if(Sending){if(edit)editAfterSend=true;return;}
         if(quickFailed){
             if(edit){ExitQuick(true);return;}
             if(!toggle)return;
@@ -85,7 +89,7 @@ sealed partial class App {
         FailQuick(empty?"不能发送空消息，再按语音键重试":tip!=""?tip:"未收到语音文字");
     }
     void PauseQuick(){
-        if(!quickFailed)FailQuick(QuickEmpty?"语音已暂停，再按语音键重新输入":"语音已暂停，再按语音键发送");
+        if(!Sending && !quickFailed)FailQuick(QuickEmpty?"语音已暂停，再按语音键重新输入":"语音已暂停，再按语音键发送");
         panel.Draw(false);
     }
     void QuickFrame(bool starting=false){

@@ -31,7 +31,7 @@ sealed partial class App {
             if(length<.30f || x*openingStick.X+y*openingStick.Y>.91f*(float)Math.Sqrt(length))return;
             waitForCenter=false;
         }
-        spiral.Step(x,y,Count,Basic);
+        spiral.Step(x,y,Count,Basic && Count<=8);
         wheelArrow.Observe(x,y);
         if(index!=spiral.Index){
             wheelDirty=true;
@@ -45,6 +45,7 @@ sealed partial class App {
     void Tip(string t){tip=t;tipUntil=Time+2;panelDirty=true;}
     bool continuing;
     void Change(bool continuation=false){
+        if(TranslatedRemainderOwner && !TranslatedRemainder)MarkRemainder(false);
         previewFirst=-1;
         if(quickInsertedText!=null && doc.Text!=quickInsertedText)quickInsertedText=null;
         CancelLeft();
@@ -94,6 +95,7 @@ sealed partial class App {
     }
     Action<string> sendChat;
     void Command(string k){
+        if(Sending)return;
         if(Submenu){CloseSubmenu();return;}
         if(RadialLayout && (k=="删" || k=="删字") && UndoRadial())return;
         if(firstCode!="" || radial!=null){
@@ -117,21 +119,11 @@ sealed partial class App {
                 CommitDictation();
                 if(activity!=""){Tip("请先等待当前任务完成");return;}
                 if(doc.Count==0){Tip("尚未输入");return;}
-                if(osc){
-                    // Cells retain spelling and edit history. Never rebuild the unsent suffix from plain text.
-                    int n=0,length=0;
-                    while(n<doc.Count && length+doc.At(n).Length<=Chatbox.MessageLimit)
-                        length+=doc.At(n++).Length;
-                    if(n==0){Tip("首个字符过长，请编辑后发送");return;}
-                    try{sendChat(doc.Text.Substring(0,length));}catch(Exception){Tip("发送失败，请检查长度与连接");return;}
-                    if(n==doc.Count){Tip("已发出 OSC 请求");doc.Clear();}
-                    else{
-                        int cursor=doc.Cursor;
-                        doc.ReplaceDictation(0,n,"");
-                        doc.Position(Math.Max(0,cursor-n));
-                        Tip("超出允许的最大长度，已分段发送并保留剩余文本");
-                    }
-                }else{Tip("本地预览 · 未发送");return;}
+                if(!osc){Tip("本地预览 · 未发送");return;}
+                if(options.AutoTranslate && !TranslatedRemainder){StartOutgoing();return;}
+                if(!SendPart(doc,out string notice)){Tip(notice);return;}
+                Tip(notice);
+                if(TranslatedRemainderOwner)MarkRemainder();
                 break;
             default:doc.Literal(k);break;
         }
@@ -140,14 +132,15 @@ sealed partial class App {
         Change();
     }
     void Choose(int index,int source=MouseVoice){
+        if(Sending)return;
         if(waiting || drawing || index<0 || index>=Count)return;
         if(choosingPhrases){UsePhrase(index);return;}
         if(choosingLanguage){TranslateTo(index);return;}
         if(!Basic)ClearCode();
         if(Basic){
-            if(index==5)CloseRadial();
+            if(index==VoiceSlot)CloseRadial();
             if(WheelPressPulse.Action(index)){wheelPress.Start(index,Time);wheelDirty=true;}
-            if(index==5){VoicePress(source);return;}
+            if(index==VoiceSlot){VoicePress(source);return;}
             var k=tools[index];repeat.Start(HoldSource.Menu,k,Time);Command(k);
         }else{doc.Choose(index);typing.Edit(Time);Change(true);}
     }
@@ -166,7 +159,7 @@ sealed partial class App {
             panelPoint.Y>=previewTop && panelPoint.Y<PreviewExtra+(Basic?154:350);
         if(preview)i=-1;
         Highlight(i,down);
-        if(down && !held){
+        if(down && !held && !Sending){
             if(preview && !waiting){
                 if(panelPoint.Y>=PreviewExtra+160)Choose(CandidateAt(panelPoint.Y-PreviewExtra));
                 else{
@@ -232,6 +225,7 @@ sealed partial class App {
         CommitDictation();ClearCode();doc.Clear();Sync(false);Change();
     }
     void Repeat(bool del,bool ok){
+        if(Sending){repeat.Stop();return;}
         bool keep=repeat.Source==HoldSource.Board?held && hover==heldKey:
             repeat.Source==HoldSource.Menu?ok && Basic && spiral.Index<tools.Length && tools[spiral.Index]==repeat.Key:
             repeat.Source==HoldSource.Desktop?DesktopInput && GetAsyncKeyState((int)System.Windows.Forms.Keys.Back)<0:

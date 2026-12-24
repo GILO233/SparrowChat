@@ -11,7 +11,7 @@ public sealed class Options {
     public decimal Temperature=0.3m;
     internal const int HoneycombLayout=0,RadialLayoutId=4;
     public int Layout=RadialLayoutId,Version=4,ChineseEngine;
-    public bool Vision,CopyPhrase,AppendTranslation,GoogleSpeech;
+    public bool Vision,CopyPhrase,AppendTranslation,AutoTranslate,GoogleSpeech;
     public string GoogleLanguage="zh-CN";
     public string[] Phrases=new string[8];
     public string VisionModel="",VisionUrl="https://api.openai.com/v1",VisionKey="";
@@ -22,6 +22,7 @@ public sealed class Options {
     }
     public string ScanLanguage="en-US",ScanTarget="简体中文";
     public int[] Buttons=PadMap.Default();
+    public bool HasTranslationKey()=>!string.IsNullOrWhiteSpace(Key);
     public Options ForTarget(string language){
         var copy=(Options)MemberwiseClone();copy.Target=language;return copy;
     }
@@ -58,6 +59,7 @@ public sealed class Options {
         if(Layout!=2 && Layout!=3 && Layout!=4)Layout=HoneycombLayout;
         if(string.IsNullOrWhiteSpace(ScanLanguage))ScanLanguage="en-US";
         if(string.IsNullOrWhiteSpace(ScanTarget))ScanTarget="简体中文";
+        if(!HasTranslationKey())AutoTranslate=false;
         if(Version<2){
             VoiceUrl=Url;VoiceKey=Cloud?Key:"";Temperature=.3m;Version=2;
         }

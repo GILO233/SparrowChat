@@ -27,6 +27,13 @@ sealed partial class App {
         }
         doc.Clear();Change();SetLayout(2);
         if(!osc || WheelText(6)!="，" || WheelText(7)!="？")throw new Exception("OSC default or punctuation");
+        PaintWheel();
+        if(WheelText(1)!="语音" || WheelText(5)!="英文")throw new Exception("Voice and keyboard positions");
+        SnapshotImage(wheel.Image,"wheel-home.png");
+        Choose(5);
+        if(language!=1)throw new Exception("Keyboard slot");
+        Choose(5);Choose(5);
+        if(language!=0)throw new Exception("Keyboard cycle");
         Snapshot("kuaizi");
         spiral.SelectTool(7);redraw=true;Snapshot("question");
         spiral.SelectTool(6);redraw=true;Snapshot("comma");
@@ -133,9 +140,9 @@ sealed partial class App {
         if(doc.Text!="吃火锅")throw new Exception("Shuangpin Rime "+doc.Text);
         Snapshot("shuangpin");
         options.Target="日语";OpenLanguages();
-        if(spiral.Index!=1 || WheelText(1)!="日语")throw new Exception("Initial language");
+        if(spiral.Index!=0 || WheelText(1)!="日语")throw new Exception("Initial language");
         waitForCenter=true;openingStick=new Vector2(1,0);
-        StepWheel(1,0);if(spiral.Index!=1)throw new Exception("Default language drift");
+        StepWheel(1,0);if(spiral.Index!=0)throw new Exception("Default language drift");
         StepWheel(0,-1);
         if(spiral.Index!=4 || options.ForTarget(targets[4]).Target!="繁体中文" || options.Target!="日语")
             throw new Exception("One-time language");

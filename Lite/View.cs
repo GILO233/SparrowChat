@@ -12,7 +12,8 @@ sealed partial class App {
     readonly Spiral mainWheel=new Spiral(),languageWheel=new Spiral();
     Spiral spiral=>Submenu?languageWheel:mainWheel;
     Composition doc=new Composition();
-    readonly string[] tools={"发送","英文","识屏翻译","常用语","翻译","语音","，","？"};
+    const int VoiceSlot=1,KeyboardSlot=5;
+    readonly string[] tools={"发送","语音","识屏翻译","常用语","翻译","英文","，","？"};
     readonly Vector2[] xy=new Vector2[51],size=new Vector2[51];
     readonly string[] labels=new string[51];
     static readonly Color Teal=Color.FromArgb(91,240,215),Ink=Color.FromArgb(12,23,40),Gold=Color.FromArgb(255,196,111),
@@ -270,8 +271,8 @@ sealed partial class App {
         paintedPreviewTop=PreviewTop(rows.Count)+PreviewExtra-2;
         using(var g=panel.VisualPaint()){
             g.TranslateTransform(0,PreviewExtra);
-            string prompt=choosingPhrases?"常用语  ·  "+PhrasePreview(spiral.Index,24):Submenu?"翻译  ·  "+targets[spiral.Index]:doc.Spelling+(radial!=null && !radial.Complete?"  "+radial.Prefix+" _":drawing?"  "+slip.Preview:firstCode!=""?"  "+DoublePinyin.Initial(firstCode)+" _":"");
-            string statusText=Quick?QuickPrompt:releaseHint?"请松开按键并让摇杆回中":voiceFeedback!=""?voiceFeedback:activity!=""?activity:Time<tipUntil?tip:prompt;
+            string prompt=choosingPhrases?"常用语  ·  "+PhrasePreview(spiral.Index,24):Submenu?(options.AutoTranslate?"发送语言  ·  ":"翻译  ·  ")+targets[spiral.Index]:doc.Spelling+(radial!=null && !radial.Complete?"  "+radial.Prefix+" _":drawing?"  "+slip.Preview:firstCode!=""?"  "+DoublePinyin.Initial(firstCode)+" _":"");
+            string statusText=Sending?outgoingPrompt:Quick?QuickPrompt:releaseHint?"请松开按键并让摇杆回中":voiceFeedback!=""?voiceFeedback:activity!=""?activity:Time<tipUntil?tip:prompt;
             if(!string.IsNullOrEmpty(statusText)){
                 using(var family=new FontFamily("Microsoft YaHei UI"))
                 using(var path=new GraphicsPath())

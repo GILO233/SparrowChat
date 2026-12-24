@@ -103,13 +103,16 @@ sealed class VoiceKeySender:IMessageFilter {
         // Suppress only our own shortcut in this application's message queue.
         return m.Msg>=0x100 && m.Msg<=0x109 && GetMessageExtraInfo()==new IntPtr(Tag);
     }
-    public static int Send(int[] keys){
+    public static int Send(int[] keys)=>Dispatch(keys,Tag);
+    // Panel shortcuts must also reach our own edit controls. Only voice triggers are filtered.
+    public static int SendPanel(int[] keys)=>Dispatch(keys,0);
+    static int Dispatch(int[] keys,int tag){
         var events=new Input[keys.Length];
         for(int i=0;i<events.Length;i++){
             int key=Math.Abs(keys[i]);
             bool extended=key==45 || key>=33 && key<=36;
             events[i]=new Input{type=1,vk=(ushort)key,scan=(ushort)MapVirtualKey((uint)key,0),
-                flags=(keys[i]<0?2u:0u)|(extended?1u:0u),extra=new IntPtr(Tag)};
+                flags=(keys[i]<0?2u:0u)|(extended?1u:0u),extra=new IntPtr(tag)};
         }
         return (int)SendInput((uint)events.Length,events,Marshal.SizeOf(typeof(Input)));
     }

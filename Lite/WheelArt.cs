@@ -78,13 +78,13 @@ sealed partial class App {
         var shape=new GraphicsPath();shape.AddPolygon(points);return shape;
     }
     static void ToolIcon(PlanePaint g,int index,float x,float y,Color color){
-        var state=g.Save();g.TranslateTransform(x,y);g.ScaleTransform(1.65f,1.65f);
+        var state=g.Save();g.TranslateTransform(x,y);float scale=index==VoiceSlot?1.78f:1.65f;g.ScaleTransform(scale,scale);
         using(var p=new Pen(color,2.05f){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round}){
             switch(index){
                 case 0:
                     g.DrawPolygon(p,new[]{new PointF(-12,-3),new PointF(12,-11),new PointF(5,12),new PointF(-1,3)});
                     g.DrawLine(p,-1,3,11,-10);break;
-                case 1:
+                case KeyboardSlot:
                     using(var rect=RoundRect(0,0,27,18,4))g.DrawPath(p,rect);
                     for(int i=-8;i<=8;i+=4)g.DrawLine(p,i,-4,i,-3);
                     g.DrawLine(p,-7,3,7,3);break;
@@ -97,7 +97,7 @@ sealed partial class App {
                     for(int i=-6;i<=6;i+=6)g.DrawEllipse(p,i-1,-3,2,2);break;
                 case 4:
                     g.DrawEllipse(p,-11,-11,22,22);g.DrawEllipse(p,-5,-11,10,22);g.DrawLine(p,-11,0,11,0);break;
-                case 5:
+                case VoiceSlot:
                     using(var rect=RoundRect(0,-4,9,16,4.5f))g.DrawPath(p,rect);
                     g.DrawArc(p,-9,-9,18,17,0,180);g.DrawLine(p,0,8,0,12);g.DrawLine(p,-4,12,4,12);break;
             }
@@ -106,10 +106,10 @@ sealed partial class App {
     }
     void PaintWheel(){
         bool multi=Count>8;
-        bool ActiveTool(int index)=>Basic && !Submenu && (index==5 && Listening || index==2 && HasTranslation);
+        bool ActiveTool(int index)=>Basic && !Submenu && (index==VoiceSlot && Listening || index==2 && HasTranslation);
         lastWheelTravel=spiral.Travel;
         using(var g=wheel.VisualPaint()){
-            tools[1]=language==0?"英文":language==1?"数字":"中文";
+            tools[KeyboardSlot]=language==0?"英文":language==1?"数字":"中文";
             int start=multi?spiral.Offset:0;
             int end=multi?Math.Min(Count,(int)Math.Floor(spiral.Travel+9.5)+1):Count;
             using(var baseFill=new SolidBrush(Color.FromArgb(212,142,171,192)))
@@ -166,7 +166,7 @@ sealed partial class App {
             using(var fill=new SolidBrush(Color.FromArgb(224,240,249)))g.FillEllipse(fill,260-inner,260-inner,inner*2,inner*2);
             if(spiral.Index>=0 && spiral.Index<Count){
                 string label=WheelText(spiral.Index);
-                if(!multi)Legend(g,choosingPhrases?"常用语":Submenu?"翻译":Basic?"工具":"候选",260,237,160,19,Ocean);
+                if(!multi)Legend(g,choosingPhrases?"常用语":Submenu?(options.AutoTranslate?"发送语言":"翻译"):Basic?"工具":"候选",260,237,160,19,Ocean);
                 float width=inner*1.80f;
                 if(!choosingPhrases && label.Length>8)label=label.Substring(0,7)+"…";
                 if(Basic && !Submenu){

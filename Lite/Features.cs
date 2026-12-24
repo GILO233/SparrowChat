@@ -27,10 +27,10 @@ sealed partial class App {
         bool finished=activity!="" && message=="";
         activity=message;panelDirty=wheelDirty=true;
         if(finished)MemoryEvent("feature-ended");
-        tools[5]=Listening?(PushToTalk?"松开结束":"结束"):"语音";
+        tools[VoiceSlot]=Listening?(PushToTalk?"松开结束":"结束"):"语音";
     }
     void Sync(bool open){
-        typing.Tick(Time,open && osc && options.Typing,dictating || job!=null,sendState);
+        typing.Tick(Time,(open || Sending) && osc && options.Typing,Sending || dictating || job!=null,sendState);
     }
     Action<bool> sendState;
     void Emit(bool active){
@@ -67,7 +67,7 @@ sealed partial class App {
         voiceLength=doc.Cursor-voiceAt;spoken=value;panelDirty=true;
     }
     void StopFeatures(){
-        if(Quick)ExitQuick(false);
+        if(Quick && !Sending)ExitQuick(false);
         ResetAutoVoice();
         ParkScan();
         CloseSubmenu();
@@ -97,10 +97,12 @@ sealed partial class App {
         panelDirty=wheelDirty=true;
     }
     void Feature(bool translate){
+        if(Sending)return;
         if(scan!=null)return;
         if(Submenu){CloseSubmenu();return;}
         ClearCode();
         if(!KeyboardOpen || waiting || drawing){Tip("请先打开键盘并完成输入");return;}
+        if(translate && options.AutoTranslate){OpenLanguages();return;}
         if(translate)CommitDictation();
         if(systemInput!=null){FinishInput();return;}
         if(mic!=null){
@@ -135,7 +137,7 @@ sealed partial class App {
     }
     void RunJob(byte[] wav,string target=null){
         translating=wav==null;
-        var o=translating?options.ForTarget(target??options.Target):options;var text=translating?doc.Text:null;
+        var o=translating?options.ForTarget(target??SessionTarget(options)):options;var text=translating?doc.Text:null;
         cancel=new CancellationTokenSource();
         var token=cancel.Token;
         job=Task.Run(()=>CloudApi.Run(o,text,wav,token),token);

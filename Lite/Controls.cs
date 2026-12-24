@@ -35,11 +35,14 @@ sealed partial class App {
     static readonly string[] LayoutNames={"筷字","蜂窝 · 滑动","双拼 · 小鹤","蜂窝 · 摇杆"};
     static int LayoutIndex(int id)=>id==2?0:id==3?2:id==4?3:1;
     static readonly string[] StandardTargets={"英语","日语","韩语","简体中文","繁体中文","法语","德语","西班牙语"};
-    string[] targets=StandardTargets;
+    // Photo translation retains its own eight standard targets.
+    static readonly string[] WheelLanguages={"英语","日语","韩语","简体中文","繁体中文","法语","西班牙语"};
+    static readonly string[] CustomLanguages={"德语","意大利语","葡萄牙语","俄语","泰语","越南语","印尼语","马来语","阿拉伯语","荷兰语","波兰语","土耳其语","印地语"};
+    string[] targets=Array.Empty<string>();
     bool choosingLanguage,choosingPhrases,waitForCenter;
     bool Submenu=>choosingLanguage || choosingPhrases;
     System.Numerics.Vector2 openingStick;
-    string WheelText(int index)=>choosingPhrases?PhrasePreview(index):choosingLanguage?targets[index]:Basic?tools[index]:doc.Labels[index];
+    string WheelText(int index)=>choosingPhrases?PhrasePreview(index):choosingLanguage?targets[index]:Basic && index==4 && options.AutoTranslate?"选择语言":Basic?tools[index]:doc.Labels[index];
     static string TargetName(string target){
         switch(target.Trim().ToLowerInvariant()){
             case "zh":case "zh-cn":case "zh-hans":return "简体中文";
@@ -47,15 +50,29 @@ sealed partial class App {
             case "en":case "en-us":return "英语";
             case "ja":case "ja-jp":return "日语";
             case "ko":case "ko-kr":return "韩语";
+            case "fr":case "fr-fr":return "法语";
+            case "es":case "es-es":return "西班牙语";
+            case "de":case "de-de":return "德语";
             default:return target.Trim();
         }
     }
     void OpenLanguages(){
-        string preferred=TargetName(string.IsNullOrWhiteSpace(options.Target)?"英语":options.Target);
-        targets=(string[])StandardTargets.Clone();
-        int index=Array.IndexOf(targets,preferred);
-        if(index<0){index=targets.Length-1;targets[index]=preferred;}
-        OpenSubmenu(false,index);
+        targets=LanguageChoices(options);
+        OpenSubmenu(false,Array.IndexOf(targets,SessionTarget(options)));
+    }
+    string sessionLanguage=StandardTargets[0];
+    static string CustomLanguage(string value){
+        string custom=TargetName(value??"");
+        return custom=="" || Array.IndexOf(WheelLanguages,custom)>=0?CustomLanguages[0]:custom;
+    }
+    static string[] LanguageChoices(Options o){
+        var choices=new string[WheelLanguages.Length+1];
+        WheelLanguages.CopyTo(choices,0);
+        choices[WheelLanguages.Length]=CustomLanguage(o.Target);
+        return choices;
+    }
+    string SessionTarget(Options o){
+        return Array.IndexOf(LanguageChoices(o),sessionLanguage)>=0?sessionLanguage:StandardTargets[0];
     }
     void OpenSubmenu(bool phrases,int index){
         CancelLeft();CloseRadial();
@@ -70,13 +87,15 @@ sealed partial class App {
         CancelLeft();choosingLanguage=choosingPhrases=waitForCenter=false;redraw=true;
     }
     void TranslateTo(int index){
-        string target=targets[index];
+        string target=sessionLanguage=targets[index];
         CloseSubmenu();
+        if(options.AutoTranslate){Tip("自动翻译为"+target);return;}
         if(!KeyboardOpen || job!=null || mic!=null || systemInput!=null || string.IsNullOrWhiteSpace(doc.Text))return;
         RunJob(null,target);
     }
     // False means the keyboard home page has nothing left to dismiss.
     bool BackAction(){
+        if(Sending)return false;
         if(!Submenu && radial==null && activity=="" && !drawing && firstCode=="" && UndoQuickInsert())return true;
         if(photoNotice!=null && !noticeHidden){HideNotice();return true;}
         if(Submenu){CloseSubmenu();return true;}
@@ -108,6 +127,7 @@ sealed partial class App {
             }
             return;
         }
+        if(Sending)return;
         if(waiting && !(RadialLayout && Has(pressed,PadMap.Delete)))return;
         if(Submenu){
             if(Has(pressed,PadMap.Translate))CloseSubmenu();

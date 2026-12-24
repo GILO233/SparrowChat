@@ -8,6 +8,8 @@ using System.Linq;
 using System.Windows.Forms;
 
 sealed partial class App {
+    [System.Runtime.InteropServices.DllImport("user32.dll",EntryPoint="SendMessageW")]
+    static extern IntPtr PanelMessage(IntPtr hwnd,int msg,IntPtr w,IntPtr l);
     sealed class MockApi:HttpMessageHandler {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage msg,CancellationToken token){
             if(msg.Method==HttpMethod.Get){
@@ -179,10 +181,34 @@ sealed partial class App {
         bool sent=false;var realSend=sendChat;sendChat=_=>sent=true;
         options=new Options{ThirdParty=true,VoiceKeyCode=(int)Keys.F2,VoiceTriggerMode=2};
         EnsureReceiver();var form=receiver;var field=receiverField;
-        if(ReceiverStatusText(true)!="输入法准备就绪" || ReceiverStatusText(false)!="等待获取焦点" ||
-           receiverStatus==null || receiverStatus.Bounds.Right>=receiver.ClientSize.Width ||
-           receiver.Controls.OfType<Button>().Any() || CancelReceiverVoice())
-            throw new Exception("Passive receiver status and no stop button");
+        var buttons=receiver.Controls.OfType<PanelKey>().OrderBy(k=>k.Index).ToArray();
+        if(buttons.Length!=3 || buttons.Any(k=>k.CanSelect || k.TabStop) || CancelReceiverVoice())
+            throw new Exception("Input panel must not take keyboard focus");
+        var realPanel=panelDispatch;
+        try{
+            panelDispatch=keys=>{events.AddRange(keys);return keys.Length;};
+            var center=(IntPtr)((30<<16)|52);
+            var fg=GetForegroundWindow();
+            if(form.Region==null || form.Region.IsVisible(0,0) || !form.Region.IsVisible(12,35))
+                throw new Exception("Panel rim");
+            foreach(Control control in buttons.Cast<Control>().Concat(new Control[]{form})){
+                if(PanelMessage(control.Handle,MouseActivate,form.Handle,IntPtr.Zero)!=(IntPtr)NoActivate)
+                    throw new Exception("Panel mouse activation");
+            }
+            foreach(var button in buttons){
+                PanelMessage(button.Handle,LeftDown,(IntPtr)1,center);
+                PanelMessage(button.Handle,LeftUp,IntPtr.Zero,center);
+            }
+            var old=form.Location;
+            PanelMessage(form.Handle,LeftDown,(IntPtr)1,(IntPtr)((9<<16)|32));
+            PanelMessage(form.Handle,MouseMoveMessage,(IntPtr)1,(IntPtr)((9<<16)|12));
+            PanelMessage(form.Handle,LeftUp,IntPtr.Zero,(IntPtr)((9<<16)|32));
+            if(form.Left!=old.X-20 || form.Top!=old.Y || fg!=GetForegroundWindow())
+                throw new Exception("Rim drag or key changed focus");
+            form.Location=old;
+            if(string.Join(",",events)!="17,67,-67,-17,17,86,-86,-17,8,-8" || form.ActiveControl!=field)
+                throw new Exception("Panel key dispatch");
+        }finally{panelDispatch=realPanel;events.Clear();}
         doc.Clear();
         field.Text="before voice request";
         if(doc.Count!=0)throw new Exception("Receiver is dormant initially");
@@ -270,7 +296,7 @@ sealed partial class App {
                 throw new Exception("Voice input start "+type+" "+mode);
 
             UpdateVoice("新文字");
-            if(type==0 && mode==VoiceTrigger.Automatic){
+            if(type==0 && mode==VoiceTrigger.Toggle){
                 spiral.SelectTool(2);PaintWheel();
                 SnapshotImage(wheel.Image,"listening.png");
             }
@@ -314,12 +340,12 @@ sealed partial class App {
         Opacity=0;ShowInTaskbar=false;Show();
         var sent=new System.Collections.Generic.List<int>();
         foreach(int key in new[]{1,StickVoice}){
-            lastActions=0;spiral.SelectTool(5);
+            lastActions=0;spiral.SelectTool(VoiceSlot);
             if(key==StickVoice){
                 LeftGesture(System.Numerics.Vector2.Zero);
-                LeftGesture(new System.Numerics.Vector2(-1,-1));
+                LeftGesture(new System.Numerics.Vector2(1,1));
                 micSince=Time-.3f;
-                LeftGesture(new System.Numerics.Vector2(-1,-1));
+                LeftGesture(new System.Numerics.Vector2(1,1));
             }else DispatchPad(PadMap.Actions(options.Buttons,key),false,key);
             if(systemInput==null || voiceSource!=key)throw new Exception("Hold source "+key);
             sent.Clear();
@@ -414,9 +440,9 @@ sealed partial class App {
         Log("Custom port, broken profile, microphone retry and model fallback passed");
     }
     int VerifyFeatures(){
-        var google=new Options{GoogleSpeech=true,Cloud=true,AppendTranslation=true,GoogleLanguage="en-US"};
+        var google=new Options{GoogleSpeech=true,Cloud=true,Key="mock",AppendTranslation=true,AutoTranslate=true,GoogleLanguage="en-US"};
         var restored=Options.Decode(Options.Encode(google)).Upgrade();
-        if(!restored.GoogleSpeech || !restored.AppendTranslation || restored.GoogleLanguage!="en-US" ||
+        if(!restored.GoogleSpeech || !restored.AutoTranslate || new Options().AutoTranslate || !restored.AppendTranslation || restored.GoogleLanguage!="en-US" ||
            new Options().AppendTranslation || TranslationText("你好","Hello",false)!="Hello" ||
            TranslationText("你好","Hello",true)!="你好 Hello")throw new Exception("Translation settings");
         if(CloudApi.ReadGoogle("{\"result\":[]}\n{\"result\":[{\"alternative\":[{\"transcript\":\"你好\"},{\"transcript\":\"错\"}]}]}")!="你好")
@@ -480,7 +506,7 @@ sealed partial class App {
             if(awaitingFocus || dictating || systemInput!=null)throw new Exception("Cancel pending focus");
             if(previous.IsDisposed || receiver!=previous || doc.Count!=0)throw new Exception("Persistent voice popup cleanup");
         }
-        VerifyVoicePress();VerifyQuickVoice();
+        VerifyVoicePress();VerifyQuickVoice();VerifyOutgoing();
         options=new Options();
         Log("Independent dictation window, text correction and disposal passed (no microphone)");
         var pending=new TaskCompletionSource<string>();

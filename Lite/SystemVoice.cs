@@ -11,7 +11,6 @@ sealed partial class App {
         GetAsyncKeyState(91)>=0 && GetAsyncKeyState(92)>=0;
     Form receiver;
     TextBox receiverField,systemInput; // receiver persists; systemInput is a managed Hold/Toggle session.
-    Label receiverStatus;
     bool awaitingFocus,oneShotPending,autoReception,finishingInput,receiverWakePending;
     float focusSince,focusRequestedAt,lostSince=-1,lastInputText,finishAt;
     Func<int[],int> voiceDispatch=VoiceKeySender.Send;
@@ -42,17 +41,16 @@ sealed partial class App {
     void EnsureReceiver(){
         if(receiver!=null && !receiver.IsDisposed)return;
         var area=Screen.FromHandle(GetForegroundWindow()).WorkingArea;
-        var popup=receiver=new Form{Text="雀语输入法",TopMost=false,ShowInTaskbar=false,
+        var popup=receiver=new InputPanel{Text="雀语输入法 · 输入面板",TopMost=false,ShowInTaskbar=false,
             FormBorderStyle=FormBorderStyle.None,StartPosition=FormStartPosition.Manual,Font=Font,
-            BackColor=Ink,Opacity=.95,ClientSize=new Size(240,41),KeyPreview=true};
+            BackColor=Ink,Opacity=.98,ClientSize=new Size(394,104),Cursor=Cursors.SizeAll,KeyPreview=true};
         popup.Location=new Point(area.Right-popup.Width-18,area.Bottom-popup.Height-18);
-        receiverStatus=new Label{ForeColor=Teal,Text=ReceiverStatusText(false),
-            TextAlign=ContentAlignment.MiddleLeft};
-        receiverStatus.SetBounds(14,8,popup.ClientSize.Width-28,25);popup.Controls.Add(receiverStatus);
-        receiverStatus.Click+=(s,e)=>receiverField?.Focus();
-        popup.Shown+=(s,e)=>QueueReceiverStatus();
-        popup.Activated+=(s,e)=>QueueReceiverStatus();
-        popup.Deactivate+=(s,e)=>QueueReceiverStatus();
+        for(int i=0;i<3;i++){
+            var key=new PanelKey(i);
+            key.SetBounds(18+124*i,18,110,68);
+            key.Click+=(s,e)=>PressPanelKey(key.Index);
+            popup.Controls.Add(key);
+        }
         popup.KeyDown+=(s,e)=>{
             if(e.KeyCode==Keys.Escape && CancelReceiverVoice())e.SuppressKeyPress=true;
         };
@@ -62,21 +60,6 @@ sealed partial class App {
             }
         };
         RenewReceiverField();
-    }
-    static string ReceiverStatusText(bool focused)=>focused?"输入法准备就绪":"等待获取焦点";
-    bool receiverStatusQueued;
-    void QueueReceiverStatus(){
-        var popup=receiver;
-        if(receiverStatusQueued || popup==null || popup.IsDisposed || !popup.IsHandleCreated)return;
-        receiverStatusQueued=true;
-        // WinForms activate/deactivate and the child focus notification can
-        // arrive in either order. Read the settled HWND and edit focus once.
-        popup.BeginInvoke((Action)(()=>{
-            receiverStatusQueued=false;
-            if(popup!=receiver || popup.IsDisposed || receiverStatus==null)return;
-            string text=ReceiverStatusText(ReceiverHasFocus());
-            if(receiverStatus.Text!=text)receiverStatus.Text=text;
-        }));
     }
     bool CancelReceiverVoice(){
         if(systemInput==null && !oneShotPending && mic==null && !dictating)return false;
@@ -88,9 +71,6 @@ sealed partial class App {
             BorderStyle=BorderStyle.None,ShortcutsEnabled=true};
         field.SetBounds(1,receiver.ClientSize.Height-2,1,1);
         receiver.Controls.Add(field);receiver.ActiveControl=field;
-        field.GotFocus+=(s,e)=>QueueReceiverStatus();
-        field.LostFocus+=(s,e)=>QueueReceiverStatus();
-        QueueReceiverStatus();
         field.TextChanged+=(s,e)=>{
             if(field!=receiverField)return;
             string value=field.Text.Trim();
@@ -99,7 +79,7 @@ sealed partial class App {
         };
     }
     void DisposeReceiver(){
-        var old=receiver;receiver=null;receiverField=null;receiverStatus=null;
+        var old=receiver;receiver=null;receiverField=null;
         old?.Dispose();
     }
     bool ReceiverHasFocus()=>receiver!=null && !receiver.IsDisposed && receiverField!=null && !receiverField.IsDisposed &&
@@ -110,12 +90,10 @@ sealed partial class App {
         EnsureReceiver();
         if(testing)return;
         receiver.ActiveControl=receiverField;
-        // Show() is the initial activation request. Later actions make one
-        // ordinary foreground request; never inject Alt or retry focus.
+        // Passive Show() never activates the panel. Focus only on an explicit request.
         if(!receiver.Visible)receiver.Show();
-        else if(GetForegroundWindow()!=receiver.Handle)SetForegroundWindow(receiver.Handle);
+        if(GetForegroundWindow()!=receiver.Handle)SetForegroundWindow(receiver.Handle);
         if(GetForegroundWindow()==receiver.Handle)receiverField.Focus();
-        QueueReceiverStatus();
     }
     VoiceAltFallback vrFocusAlt;
     float vrFocusAt,receiverWakeAt;
@@ -259,7 +237,7 @@ sealed partial class App {
             if(oneShotPending)ResetAutoVoice();else CancelWork();
             ClearVoiceFeedback();
             if(!hint && Quick)Tip("语音快捷键被占用，请松开后重试");
-            if(hint)Tip("语音接收未获焦点：请点一下电脑上的雀语接收窗，再按语音键");
+            if(hint)Tip("语音接收未获焦点：请从托盘菜单聚焦输入面板，再按语音键");
             return;
         }
         TryVoiceAlt(now);
@@ -281,7 +259,7 @@ sealed partial class App {
         if(n<4){
             if(n==2)VoiceKeySender.Send(new[]{-72,-91});
             else if(n>0)VoiceKeySender.Send(new[]{-91});
-            CancelWork();Tip("无法激活 Windows 听写，请检查接收窗焦点和权限");
+            CancelWork();Tip("无法激活 Windows 听写，请检查输入面板焦点和权限");
         }else VoiceShortcutDelivered();
     }
     bool StopShortcut(){

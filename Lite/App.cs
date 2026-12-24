@@ -55,7 +55,7 @@ sealed partial class App:Form {
     }
     App(){
         sendState=Emit;sendChat=text=>Chatbox.Send(text,options.OscPort);
-        Text=Options.InstanceName+" 0.60.5";Icon=BrandIcon(32);
+        Text=Options.InstanceName+" 0.60.7";Icon=BrandIcon(32);
         ClientSize=new Size(1000,620);FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;
         BackColor=Ink;ForeColor=Color.White;DoubleBuffered=true;KeyPreview=true;
         Font=new Font("Microsoft YaHei UI",10);
@@ -71,7 +71,7 @@ sealed partial class App:Form {
         var menu=new ContextMenuStrip();
         menu.Items.Add(Options.PreviewBuild?"测试版设置":"设置",null,(s,e)=>Settings());
         menu.Items.Add("测试键盘",null,(s,e)=>RestoreWindow());
-        menu.Items.Add("聚焦语音接收窗",null,(s,e)=>RequestReceiver());
+        menu.Items.Add("聚焦输入面板",null,(s,e)=>RequestReceiver());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(link);menu.Items.Add(send);menu.Items.Add(record);
         link.Click+=(s,e)=>{if(steam==null)Connect();else if(!Options.PreviewBuild)OpenBindings();};
@@ -103,7 +103,7 @@ sealed partial class App:Form {
             SetLayout(options.Layout);
             tray.Visible=true;
             if(warning!=null)tray.ShowBalloonTip(6000,"雀语输入法",warning,ToolTipIcon.Warning);
-            RequestReceiver();Connect();
+            EnsureReceiver();receiver.Show();Connect();
         }
         timer.Interval=connecting==null?250:32;timer.Start();
         Application.Run();
@@ -131,7 +131,7 @@ sealed partial class App:Form {
     protected override void Dispose(bool disposing){
         if(disposing){
             Application.RemoveMessageFilter(voiceKeys);
-            StopRecording(false);Disconnect();CloseScan();CancelWork();DisposeReceiver();rime?.Dispose();
+            CancelOutgoing();StopRecording(false);Disconnect();CloseScan();CancelWork();DisposeReceiver();rime?.Dispose();
             tray.ContextMenuStrip?.Dispose();tray.Dispose();timer.Dispose();
             foreach(var t in surfaces)t.Dispose();
             ClearPixelFonts();
@@ -272,6 +272,7 @@ sealed partial class App:Form {
     void Frame(){
         if(cooldown || RestartGuard.Pending)return;
         PollEngine();
+        PollOutgoing();
         // OCR may still need to enqueue translation while all VR surfaces are parked.
         if(photoNotice?.work!=null)PollScan(photoNotice);
         if(steam==null){
@@ -306,7 +307,7 @@ sealed partial class App:Form {
             }
             int interval=awake?11:steam.FastPoll?15:24;
             if(timer.Interval!=interval)timer.Interval=interval;
-            if(!Quick && !steam.Requested && !configuring && !steam.Suspended && !Visible &&
+            if(!Quick && !Sending && !steam.Requested && !configuring && !steam.Suspended && !Visible &&
                 steam.VoiceStart){
                 if(!device && !PrepareRecoveryDevice())return;
                 if(hiddenSince<0){
@@ -399,7 +400,7 @@ sealed partial class App:Form {
         if(wheelRect.Contains(e.Location)){
             var p=Local(e.Location,wheelRect,wheel)-new Vector2(260);
             if(p.Length()>85){
-                spiral.Step(p.X/150,-p.Y/150,Count,Basic);
+                spiral.Step(p.X/150,-p.Y/150,Count,Basic && Count<=8);
                 if(spiral.Pointing)Choose(spiral.Index);return;
             }
         }

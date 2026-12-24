@@ -241,9 +241,9 @@ sealed partial class App {
         }
         if(leftGesture.Step(v,out bool release)){
             StepWheel(v.X,v.Y);
-            if(PushToTalk && Basic && !Submenu && spiral.Index==5){
+            if(PushToTalk && Basic && !Submenu && spiral.Index==VoiceSlot){
                 if(micSince<0)micSince=Time;
-                if(Time-micSince>=.25f){micSince=float.PositiveInfinity;Choose(5,StickVoice);}
+                if(Time-micSince>=.25f){micSince=float.PositiveInfinity;Choose(VoiceSlot,StickVoice);}
             }else micSince=-1;
         }else if(release){
             int index=spiral.Pointing?spiral.Index:-1;
