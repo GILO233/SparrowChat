@@ -12,6 +12,11 @@ public sealed class Options {
     internal const int HoneycombLayout=0,RadialLayoutId=4;
     public int Layout=RadialLayoutId,Version=4,ChineseEngine;
     public bool Vision,CopyPhrase,AppendTranslation,AutoTranslate,GoogleSpeech;
+    public const string DefaultChatStyle="结合 VRChat 的游戏语境理解词义，例如模型指 Avatar，房间指 Instance，全身追踪指 FBT，社交平台 BOOTH 和 Discord 等专有名称保持原样。";
+    public const string DefaultPhotoStyle="根据图片内容和使用场景选择合适的表达方式。聊天内容自然口语化，游戏规则及操作说明清晰准确，剧情对白和文学内容保留原有风格。准确传达原文含义，保留必要的专有名词、数字、符号和段落结构。";
+    public string ChatStyle=DefaultChatStyle,PhotoStyle=DefaultPhotoStyle;
+    public bool DisableChatHistory;
+    [System.Runtime.Serialization.IgnoreDataMember] internal string[] ChatContext;
     public string GoogleLanguage="zh-CN";
     public string[] Phrases=new string[8];
     public string VisionModel="",VisionUrl="https://api.openai.com/v1",VisionKey="";
@@ -48,6 +53,8 @@ public sealed class Options {
         return new Uri(u.GetLeftPart(UriPartial.Authority)+path+(voice?"/audio/transcriptions":"/chat/completions"));
     }
     public Options Upgrade(){
+        ChatStyle=ChatStyle??DefaultChatStyle;
+        PhotoStyle=PhotoStyle??DefaultPhotoStyle;
         if(VisionUrl==null && VisionKey==null && Vision){
             VisionUrl=Url;VisionKey=Key;
             if(string.IsNullOrWhiteSpace(VisionModel))VisionModel=Chat;

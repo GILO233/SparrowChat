@@ -13,6 +13,19 @@ sealed partial class App {
     Func<Options,string,CancellationToken,Task<string>> translateOutgoing=
         (o,text,token)=>Task.Run(()=>CloudApi.Run(o,text,null,token),token);
 
+    // UI thread only. Workers receive a snapshot, never the live queue.
+    readonly System.Collections.Generic.Queue<string> recentChat=new System.Collections.Generic.Queue<string>(5);
+    Options ChatOptions(string target){
+        var request=options.ForTarget(target);
+        if(!options.DisableChatHistory && recentChat.Count>0)request.ChatContext=recentChat.ToArray();
+        return request;
+    }
+    void RememberSent(string source){
+        if(options.DisableChatHistory || string.IsNullOrWhiteSpace(source))return;
+        if(recentChat.Count>=5)recentChat.Dequeue();
+        recentChat.Enqueue(source);
+    }
+    string translatedOriginal;
     Composition translatedOwner;
     string translatedTail;
     bool TranslatedRemainderOwner=>translatedOwner==doc;
@@ -20,14 +33,20 @@ sealed partial class App {
     void MarkRemainder(bool retain=true){
         translatedOwner=retain && doc.Count>0?doc:null;
         translatedTail=translatedOwner?.Text;
+        if(translatedOwner==null)translatedOriginal=null;
     }
-    bool SendPart(Composition message,out string notice){
+    bool SendPart(Composition message,out string notice,string original=null){
         int n=0,length=0;
         while(n<message.Count && length+message.At(n).Length<=Chatbox.MessageLimit)
             length+=message.At(n++).Length;
         if(n==0){notice="首个字符过长，请编辑后发送";return false;}
-        try{sendChat(message.Text.Substring(0,length));}
+        string part=message.Text.Substring(0,length);
+        if(message==doc && TranslatedRemainder)original=translatedOriginal;
+        try{sendChat(part);}
         catch(Exception){notice="发送失败，请检查长度与连接";return false;}
+        // A partial translation has no reliable source boundary. Remember its original
+        // once, after the final segment succeeds, never include an unsent suffix.
+        if(original==null || n==message.Count)RememberSent(original??part);
         if(n==message.Count){notice="已发出 OSC 请求";message.Clear();}
         else{
             int cursor=message.Cursor;
@@ -38,7 +57,7 @@ sealed partial class App {
         return true;
     }
     void StartOutgoing(){
-        var o=options.ForTarget(SessionTarget(options));
+        var o=ChatOptions(SessionTarget(options));
         string source=doc.Text;
         if(string.IsNullOrWhiteSpace(source)){Tip("尚未输入");return;}
         if(string.IsNullOrWhiteSpace(o.Key)){Tip("请填写翻译 API Key");return;}
@@ -77,7 +96,8 @@ sealed partial class App {
             var result=new Composition();
             result.ReplaceDictation(0,0,text);
             if(!osc)notice="OSC 已关闭，未发送";
-            else if(sent=SendPart(result,out notice)){
+            else if(sent=SendPart(result,out notice,doc.Text)){
+                translatedOriginal=doc.Text;
                 doc=result;MarkRemainder();Change();
             }
         }catch(FeatureError e){notice=e.Message;}

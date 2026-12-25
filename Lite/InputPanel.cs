@@ -43,9 +43,37 @@ sealed partial class App {
     }
     sealed class PanelKey:Control {
         public readonly int Index;
-        bool hot,down;
+        bool hot,down,repeated;
+        readonly Timer backspace;
+        IntPtr pressWindow;
+        const int HoldDelay=450,RepeatDelay=90;
+        bool WithinRim(Point p){
+            var bounds=ClientRectangle;
+            bounds.Inflate(18,18);
+            return bounds.Contains(p);
+        }
+        void StopKey(){
+            backspace?.Stop();down=false;
+            if(Capture)Capture=false;
+            Invalidate();
+        }
+        internal void RepeatBackspace(Point point,bool pressed){
+            if(!down || !Capture || !pressed || !WithinRim(point) || GetForegroundWindow()!=pressWindow){
+                StopKey();return;
+            }
+            repeated=true;backspace.Interval=RepeatDelay;
+            OnClick(EventArgs.Empty);
+        }
+        protected override void Dispose(bool disposing){
+            if(disposing)backspace?.Dispose();
+            base.Dispose(disposing);
+        }
         public PanelKey(int index){
             Index=index;TabStop=false;Cursor=Cursors.Hand;
+            if(index==2){
+                backspace=new Timer();
+                backspace.Tick+=(s,e)=>RepeatBackspace(PointToClient(Cursor.Position),(MouseButtons&MouseButtons.Left)!=0);
+            }
             Text=new[]{"复制","粘贴","退格"}[index];
             AccessibleRole=AccessibleRole.PushButton;AccessibleName=Text;
             SetStyle(ControlStyles.Selectable,false);
@@ -55,10 +83,19 @@ sealed partial class App {
             switch(m.Msg){
                 case MouseActivate:m.Result=(IntPtr)NoActivate;return;
                 case LeftDown:case LeftDouble:
-                    Capture=true;down=true;Invalidate();return;
+                    Capture=true;down=true;repeated=false;
+                    if(backspace!=null){
+                        pressWindow=GetForegroundWindow();
+                        backspace.Interval=HoldDelay;backspace.Start();
+                    }
+                    Invalidate();return;
+                case MouseMoveMessage:
+                    if(backspace!=null && down && !WithinRim(MousePoint(m))){StopKey();return;}
+                    break;
                 case LeftUp:
-                    bool invoke=down && ClientRectangle.Contains(MousePoint(m));
-                    down=false;Capture=false;Invalidate();
+                    bool invoke=down && !repeated && (backspace==null?ClientRectangle.Contains(MousePoint(m)):
+                        WithinRim(MousePoint(m)) && GetForegroundWindow()==pressWindow);
+                    StopKey();
                     if(invoke)OnClick(EventArgs.Empty);
                     return;
             }
@@ -66,7 +103,7 @@ sealed partial class App {
         }
         protected override void OnMouseEnter(EventArgs e){base.OnMouseEnter(e);hot=true;Invalidate();}
         protected override void OnMouseLeave(EventArgs e){base.OnMouseLeave(e);hot=false;Invalidate();}
-        protected override void OnMouseCaptureChanged(EventArgs e){base.OnMouseCaptureChanged(e);down=false;Invalidate();}
+        protected override void OnMouseCaptureChanged(EventArgs e){base.OnMouseCaptureChanged(e);backspace?.Stop();down=false;Invalidate();}
         protected override void OnPaint(PaintEventArgs e){
             var g=e.Graphics;
             g.SmoothingMode=SmoothingMode.AntiAlias;

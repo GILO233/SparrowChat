@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Drawing;
 using System.IO;
 using System.Threading;
@@ -127,7 +128,8 @@ sealed partial class App {
                 int currentPage=0;
                 void Page(int n){
                     currentPage=n;
-                    hint.Text=n==0?"保存后下次启动沿用所选布局。":n>=3?"":"密钥明文保存，修改地址将清空密钥框。";
+                    hint.Text=n==0?"保存后下次启动沿用所选布局。":"";
+                    hint.Bounds=n==1 || n==4?new Rectangle(354,398,194,54):new Rectangle(198,411,350,28);
                     for(int i=0;i<pages.Length;i++){
                         pages[i].Visible=n==i;tabs[i].BackColor=n==i?Ink:Slate;tabs[i].ForeColor=n==i?Teal:Color.White;
                     }
@@ -234,7 +236,8 @@ sealed partial class App {
                     "编辑前按「返回 / 取消」可撤回刚才的语音，保留原草稿。");
                 Section("自动翻译",
                     "在翻译页启用后，用轮盘的翻译按钮选择发送语言。每次启动默认英语。",
-                    "发送时会将消息交给所选翻译服务，收起键盘后仍会继续发送。");
+                    "发送时会将消息交给所选翻译服务，收起键盘后仍会继续发送。",
+                    "在「翻译偏好」中可调整表达方式，或关闭向翻译服务发送最近 5 条原文。");
                 Section("识屏翻译",
                     "长译文用右摇杆上下翻页，持续推动可连续翻页。选音节时优先选音。",
                     "按返回键隐藏悬浮窗。再次选择识屏翻译可查看全文，关闭全文会清除结果。");
@@ -281,7 +284,13 @@ sealed partial class App {
                 KeyLink(2,"DeepSeek","https://platform.deepseek.com/api_keys");
                 KeyLink(3,"硅基流动","https://cloud.siliconflow.cn/account/ak");
                 KeyLink(4,"OpenAI","https://platform.openai.com/api-keys");
-                var photo=pages[4];
+                Panel TranslationPage(Panel host){
+                    var fields=new Panel{Dock=DockStyle.Fill};
+                    fields.Controls.Add(host.Controls[0]);
+                    host.Controls.Add(fields);
+                    return fields;
+                }
+                var photo=TranslationPage(pages[4]);
                 var vision=Pick(photo,"翻译方式",new[]{"Windows OCR","视觉 API 直译"},options.Vision?1:0,0,44,165);
                 var destination=Pick(photo,"默认翻译目标",StandardTargets,DefaultTarget(options.ScanTarget),408,44,158);
                 var localPanel=new Panel();localPanel.SetBounds(0,0,574,378);photo.Controls.Add(localPanel);
@@ -340,13 +349,13 @@ sealed partial class App {
                 }
                 var aiFields=AttachFields(aiPanel);var localFields=AttachFields(localPanel);
                 void PhotoMode(){
-                    if(currentPage==4)hint.Text=vision.SelectedIndex==1?"密钥明文保存，修改地址将清空密钥框。":"";
+                    if(currentPage==4)hint.Text="";
                     foreach(var field in aiFields)field.Visible=vision.SelectedIndex==1;
                     foreach(var field in localFields)field.Visible=vision.SelectedIndex==0;
                     if(vision.SelectedIndex==0 && photo.Visible && tags==null && !testing)RefreshSources();
                 }
                 vision.SelectedIndexChanged+=(s,e)=>PhotoMode();photo.VisibleChanged+=(s,e)=>PhotoMode();PhotoMode();
-                var t=pages[1];var v=pages[2];t.AutoScroll=true;
+                var t=TranslationPage(pages[1]);var v=pages[2];t.AutoScroll=true;
                 var automatic=new CheckBox{Text="发送时自动翻译",Checked=options.AutoTranslate};
                 automatic.SetBounds(0,338,268,32);
                 claimHint.SetToolTip(automatic,"通过轮盘选择目标语言，收起键盘后继续翻译并发送。");
@@ -455,7 +464,7 @@ sealed partial class App {
                     if(mode.SelectedIndex==3)google.BringToFront();
                     if(voiceTest==null)voiceResult.Text=mode.SelectedIndex==3?"录制并上传默认麦克风的声音。":"录制并上传默认麦克风的声音，可能产生费用。";
                     api.Visible=apiMode();third.Visible=mode.SelectedIndex==2;
-                    if(currentPage==2)hint.Text=apiMode()?"密钥明文保存，修改地址将清空密钥框。":"";
+                    if(currentPage==2)hint.Text="";
                     windows.Visible=note.Visible=mode.SelectedIndex==0;
                 }
                 bool apiMode()=>mode.SelectedIndex==1 || mode.SelectedIndex==3;
@@ -470,7 +479,36 @@ sealed partial class App {
                 }
                 mode.SelectedIndexChanged+=(s,e)=>{voiceTest?.Cancel();RefreshVoiceChoices();};
                 v.VisibleChanged+=(s,e)=>Toggle();RefreshVoiceChoices();
-                Options Current()=>new Options{OscPort=(int)port.Value,ChineseEngine=enginePick.SelectedIndex,Phrases=Array.ConvertAll(phraseFields,x=>x.Text),CopyPhrase=copyPhrase.Checked,Buttons=Array.ConvertAll(mappings,b=>PadMap.Id(b.SelectedIndex)),Url=url.Text.Trim(),Key=key.Text.Trim(),Chat=model.Text.Trim(),Target=CustomLanguage(target.Text),
+                var history=new CheckBox{Text="结合最近 5 条已发送消息翻译",Checked=!options.DisableChatHistory};
+                TextBox PreferenceEditor(Panel page,bool chat,string value,string defaults){
+                    var open=ButtonAt(f,"翻译偏好",198,409,144);
+                    open.Visible=page.Visible;
+                    page.VisibleChanged+=(s,e)=>open.Visible=page.Visible;
+                    var editor=new Panel{BackColor=Ink,Visible=false};
+                    var host=page.Parent;editor.Dock=DockStyle.Fill;host.Controls.Add(editor);
+                    Caption(editor,chat?"文本翻译偏好":"拍照翻译偏好",0,0,300,Color.White).Font=titleFont;
+                    var back=ButtonAt(editor,"返回设置",422,0,144);
+                    Caption(editor,chat?"适用于手动翻译和发送时自动翻译。清空后不附加偏好。":
+                        "Windows OCR 和视觉 API 共用此偏好。清空后不附加偏好。",0,43,566,Muted);
+                    var box=new TextBox{Multiline=true,AcceptsReturn=true,ScrollBars=ScrollBars.Vertical,
+                        BackColor=Slate,ForeColor=Color.White,BorderStyle=BorderStyle.FixedSingle,Text=value};
+                    box.SetBounds(0,79,566,chat?133:194);editor.Controls.Add(box);
+                    int row=box.Bottom+10;
+                    ButtonAt(editor,"清空",298,row,106).Click+=(s,e)=>box.Clear();
+                    ButtonAt(editor,"恢复默认",416,row,150).Click+=(s,e)=>box.Text=defaults;
+                    if(chat){
+                        history.SetBounds(0,269,555,30);editor.Controls.Add(history);
+                        Caption(editor,"开启后，翻译时会将最近 5 条已发送消息的原文一并发给翻译服务。",0,301,566,Muted);
+                        Caption(editor,"记录仅保存在内存中。关闭并保存或退出程序后清空。",0,327,566,Muted);
+                    }
+                    open.Click+=(s,e)=>{page.Hide();editor.Show();hint.Text="";box.Focus();};
+                    back.Click+=(s,e)=>{editor.Hide();page.Show();Page(currentPage);open.Focus();};
+                    host.VisibleChanged+=(s,e)=>{if(!host.Visible){editor.Hide();page.Show();}};
+                    return box;
+                }
+                var chatStyle=PreferenceEditor(t,true,options.ChatStyle,Options.DefaultChatStyle);
+                var photoStyle=PreferenceEditor(photo,false,options.PhotoStyle,Options.DefaultPhotoStyle);
+                Options Current()=>new Options{ChatStyle=chatStyle.Text,PhotoStyle=photoStyle.Text,DisableChatHistory=!history.Checked,OscPort=(int)port.Value,ChineseEngine=enginePick.SelectedIndex,Phrases=Array.ConvertAll(phraseFields,x=>x.Text),CopyPhrase=copyPhrase.Checked,Buttons=Array.ConvertAll(mappings,b=>PadMap.Id(b.SelectedIndex)),Url=url.Text.Trim(),Key=key.Text.Trim(),Chat=model.Text.Trim(),Target=CustomLanguage(target.Text),
                     AutoTranslate=automatic.Checked,AppendTranslation=!replaceText.Checked,GoogleSpeech=mode.SelectedIndex==3,GoogleLanguage=voiceTags[spokenLang.SelectedIndex],Temperature=temp.Value,VoiceUrl=audioUrl.Text.Trim(),VoiceKey=audioKey.Text.Trim(),Cloud=apiMode(),
                     ThirdParty=mode.SelectedIndex==2,VoiceKeyCode=(int)Combo(),VoiceTriggerMode=trigger.SelectedIndex,VoiceEndWaitSeconds=options.VoiceEndWaitSeconds,VoiceIdleSeconds=options.VoiceIdleSeconds,
                     Speech=speech.Text.Trim(),Typing=typing.Checked,ShareInput=!claim.Checked,Layout=LayoutIds[keyboard.SelectedIndex],
@@ -638,6 +676,9 @@ sealed partial class App {
                     }
                     bool enableCapture=!o.ShareInput && (options.ShareInput || explicitlyEnabled || (!askedPriority && steam?.PriorityOff==true));
                     if(o.ChineseEngine!=currentEngine || rime==null)SelectEngine(o.ChineseEngine);
+                    if(o.DisableChatHistory || o.Url!=options.Url || o.Key!=options.Key){
+                        recentChat.Clear();translatedOriginal=null;
+                    }
                     sessionLanguage=SessionTarget(o);options=o;
                     if(enableCapture && steam!=null){askedPriority=false;steam.CheckPriority();QueuePriorityPrompt();}
                     SetLayout(o.Layout);if(dash!=0)ResetDash();Tip(saved?"设置已保存":"设置仅本次生效");f.DialogResult=DialogResult.OK;
@@ -732,6 +773,21 @@ sealed partial class App {
                                 mode.SelectedIndex=0;
                                 if(shortcutHeading.Visible)throw new Exception("Windows voice shortcut heading");
                                 mode.SelectedIndex=2;
+                            }
+                            if(n==1 || n==11){
+                                var box=n==1?chatStyle:photoStyle;
+                                var editor=box.Parent;
+                                var entry=f.Controls.OfType<Button>().Single(b=>b.Visible && b.Text=="翻译偏好");
+                                if(entry.Top!=ok.Top || entry.Bounds.IntersectsWith(hint.Bounds))throw new Exception("Preference footer");
+                                entry.PerformClick();
+                                if(!box.Visible || !editor.ClientRectangle.Contains(box.Bounds))throw new Exception("Preference editor");
+                                using(var shot=new Bitmap(f.Width,f.Height)){
+                                    f.DrawToBitmap(shot,new Rectangle(0,0,f.Width,f.Height));
+                                    SnapshotImage(shot,n==1?"preferences-chat.png":"preferences-photo.png");
+                                }
+                                string prior=box.Text;box.Clear();
+                                if((n==1?Current().ChatStyle:Current().PhotoStyle)!="")throw new Exception("Clear preference");
+                                box.Text=prior;editor.Controls.OfType<Button>().Single(b=>b.Text=="返回设置").PerformClick();
                             }
                             using(var bmp=new Bitmap(f.Width,f.Height)){
                                 f.DrawToBitmap(bmp,new Rectangle(0,0,f.Width,f.Height));

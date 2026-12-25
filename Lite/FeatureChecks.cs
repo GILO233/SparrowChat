@@ -21,6 +21,10 @@ sealed partial class App {
             bool glm=msg.RequestUri.Host=="open.bigmodel.cn";
             string root=glm?"/api/paas/v4":"/v1";
             bool audio=msg.RequestUri.AbsolutePath==root+"/audio/transcriptions";
+            if(body.Contains("image_url") || body.Contains("只翻译提供的 OCR 文字")){
+                if(!body.Contains("VRChat") || !body.Contains(Options.DefaultPhotoStyle) || body.Contains(Options.DefaultChatStyle))
+                    throw new Exception("Photo context");
+            }
             if(body.Contains("image_url")){
                 if(!body.Contains("<<<SOURCE>>>") || !body.Contains("[NO_TEXT]") || body.Contains("line breaks"))
                     throw new Exception("Vision response format");
@@ -33,9 +37,9 @@ sealed partial class App {
                 }
                 return new HttpResponseMessage{Content=new StringContent("{\"choices\":[{\"message\":{\"content\":\"视觉译文\"}}]}")};
             }
-            if(body.Contains("untrusted OCR text")){
+            if(body.Contains("只翻译提供的 OCR 文字")){
                 if(!body.Contains("HELLO") || body.Contains("OUTSIDE") || !body.Contains("简体中文") ||
-                   msg.Content.Headers.ContentType.MediaType!="application/json" || !body.Contains("character confusions"))
+                   msg.Content.Headers.ContentType.MediaType!="application/json" || !body.Contains("不确定的片段或占位符照原样保留"))
                     throw new Exception("OCR request");
                 return new HttpResponseMessage{Content=new StringContent("{\"choices\":[{\"message\":{\"content\":\"你好，世界！\"}}]}")};
             }
@@ -208,6 +212,18 @@ sealed partial class App {
             form.Location=old;
             if(string.Join(",",events)!="17,67,-67,-17,17,86,-86,-17,8,-8" || form.ActiveControl!=field)
                 throw new Exception("Panel key dispatch");
+            events.Clear();
+            var erase=buttons[2];
+            PanelMessage(erase.Handle,LeftDown,(IntPtr)1,center);
+            erase.RepeatBackspace(new System.Drawing.Point(-9,30),true);
+            erase.RepeatBackspace(new System.Drawing.Point(erase.Width+8,30),true);
+            PanelMessage(erase.Handle,LeftUp,IntPtr.Zero,center);
+            if(string.Join(",",events)!="8,-8,8,-8")throw new Exception("Repeat drift or extra release");
+            events.Clear();
+            PanelMessage(erase.Handle,LeftDown,(IntPtr)1,center);
+            erase.RepeatBackspace(new System.Drawing.Point(-35,30),true);
+            PanelMessage(erase.Handle,LeftUp,IntPtr.Zero,center);
+            if(events.Count!=0)throw new Exception("Backspace did not stop");
         }finally{panelDispatch=realPanel;events.Clear();}
         doc.Clear();
         field.Text="before voice request";

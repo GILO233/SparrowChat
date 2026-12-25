@@ -137,7 +137,7 @@ sealed partial class App {
     }
     void RunJob(byte[] wav,string target=null){
         translating=wav==null;
-        var o=translating?options.ForTarget(target??SessionTarget(options)):options;var text=translating?doc.Text:null;
+        var o=translating?ChatOptions(target??SessionTarget(options)):options;var text=translating?doc.Text:null;
         cancel=new CancellationTokenSource();
         var token=cancel.Token;
         job=Task.Run(()=>CloudApi.Run(o,text,wav,token),token);
@@ -172,8 +172,10 @@ sealed partial class App {
                 }else if(string.IsNullOrEmpty(value))Tip("未收到译文");
                 else if(value.IndexOf('\0')>=0)Tip("结果无效，保留原文");
                 else{
-                    string result=TranslationText(doc.Text,value,options.AppendTranslation);
-                    InsertResult(result,true);Tip("已翻译 · 尚未发送");
+                    string source=doc.Text;
+                    string result=TranslationText(source,value,options.AppendTranslation);
+                    InsertResult(result,true);
+                    translatedOriginal=source;MarkRemainder();Tip("已翻译 · 尚未发送");
                 }
             }catch(FeatureError e){CancelWork();Tip(e.Message);}
             catch(OperationCanceledException){CancelWork();Tip("请求超时");}
