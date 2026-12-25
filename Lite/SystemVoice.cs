@@ -41,7 +41,7 @@ sealed partial class App {
     void EnsureReceiver(){
         if(receiver!=null && !receiver.IsDisposed)return;
         var area=Screen.FromHandle(GetForegroundWindow()).WorkingArea;
-        var popup=receiver=new InputPanel{Text="雀语输入法 · 输入面板",TopMost=false,ShowInTaskbar=false,
+        var popup=receiver=new InputPanel{Text="雀语输入法 · 输入面板",TopMost=true,ShowInTaskbar=false,
             FormBorderStyle=FormBorderStyle.None,StartPosition=FormStartPosition.Manual,Font=Font,
             BackColor=Ink,Opacity=.98,ClientSize=new Size(394,104),Cursor=Cursors.SizeAll,KeyPreview=true};
         popup.Location=new Point(area.Right-popup.Width-18,area.Bottom-popup.Height-18);

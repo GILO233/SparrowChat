@@ -43,10 +43,12 @@ sealed partial class App {
     }
     sealed class PanelKey:Control {
         public readonly int Index;
-        bool hot,down,repeated;
+        bool hot,down;
         readonly Timer backspace;
         IntPtr pressWindow;
-        const int HoldDelay=450,RepeatDelay=90;
+        long pressedAt;
+        double nextRepeat,period;
+        internal static double RepeatPeriod(int speed)=>1000.0/(2.5+27.5*speed/31.0);
         bool WithinRim(Point p){
             var bounds=ClientRectangle;
             bounds.Inflate(18,18);
@@ -57,11 +59,14 @@ sealed partial class App {
             if(Capture)Capture=false;
             Invalidate();
         }
-        internal void RepeatBackspace(Point point,bool pressed){
+        internal void RepeatBackspace(Point point,bool pressed,double elapsed){
             if(!down || !Capture || !pressed || !WithinRim(point) || GetForegroundWindow()!=pressWindow){
                 StopKey();return;
             }
-            repeated=true;backspace.Interval=RepeatDelay;
+            if(elapsed<nextRepeat)return;
+            // Use elapsed time rather than counting Windows timer ticks. Skip missed repeats.
+            nextRepeat+=period;
+            if(nextRepeat<=elapsed)nextRepeat=elapsed+period;
             OnClick(EventArgs.Empty);
         }
         protected override void Dispose(bool disposing){
@@ -71,8 +76,9 @@ sealed partial class App {
         public PanelKey(int index){
             Index=index;TabStop=false;Cursor=Cursors.Hand;
             if(index==2){
-                backspace=new Timer();
-                backspace.Tick+=(s,e)=>RepeatBackspace(PointToClient(Cursor.Position),(MouseButtons&MouseButtons.Left)!=0);
+                backspace=new Timer{Interval=10};
+                backspace.Tick+=(s,e)=>RepeatBackspace(PointToClient(Cursor.Position),(MouseButtons&MouseButtons.Left)!=0,
+                    (System.Diagnostics.Stopwatch.GetTimestamp()-pressedAt)*1000.0/System.Diagnostics.Stopwatch.Frequency);
             }
             Text=new[]{"复制","粘贴","退格"}[index];
             AccessibleRole=AccessibleRole.PushButton;AccessibleName=Text;
@@ -83,18 +89,21 @@ sealed partial class App {
             switch(m.Msg){
                 case MouseActivate:m.Result=(IntPtr)NoActivate;return;
                 case LeftDown:case LeftDouble:
-                    Capture=true;down=true;repeated=false;
+                    Capture=true;down=true;
                     if(backspace!=null){
                         pressWindow=GetForegroundWindow();
-                        backspace.Interval=HoldDelay;backspace.Start();
+                        nextRepeat=250*(1+SystemInformation.KeyboardDelay);
+                        period=RepeatPeriod(SystemInformation.KeyboardSpeed);
+                        pressedAt=System.Diagnostics.Stopwatch.GetTimestamp();
+                        backspace.Start();
+                        OnClick(EventArgs.Empty);
                     }
                     Invalidate();return;
                 case MouseMoveMessage:
                     if(backspace!=null && down && !WithinRim(MousePoint(m))){StopKey();return;}
                     break;
                 case LeftUp:
-                    bool invoke=down && !repeated && (backspace==null?ClientRectangle.Contains(MousePoint(m)):
-                        WithinRim(MousePoint(m)) && GetForegroundWindow()==pressWindow);
+                    bool invoke=down && backspace==null && ClientRectangle.Contains(MousePoint(m));
                     StopKey();
                     if(invoke)OnClick(EventArgs.Empty);
                     return;

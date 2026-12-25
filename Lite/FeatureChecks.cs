@@ -215,13 +215,19 @@ sealed partial class App {
             events.Clear();
             var erase=buttons[2];
             PanelMessage(erase.Handle,LeftDown,(IntPtr)1,center);
-            erase.RepeatBackspace(new System.Drawing.Point(-9,30),true);
-            erase.RepeatBackspace(new System.Drawing.Point(erase.Width+8,30),true);
+            int delay=250*(1+SystemInformation.KeyboardDelay);
+            double period=PanelKey.RepeatPeriod(SystemInformation.KeyboardSpeed);
+            if(events.Count!=2 || Math.Abs(PanelKey.RepeatPeriod(31)*30-1000)>.01)throw new Exception("Backspace initial press or speed");
+            erase.RepeatBackspace(new System.Drawing.Point(-9,30),true,delay-1);
+            if(events.Count!=2)throw new Exception("Early backspace");
+            erase.RepeatBackspace(new System.Drawing.Point(-9,30),true,delay);
+            erase.RepeatBackspace(new System.Drawing.Point(erase.Width+8,30),true,delay+period);
             PanelMessage(erase.Handle,LeftUp,IntPtr.Zero,center);
-            if(string.Join(",",events)!="8,-8,8,-8")throw new Exception("Repeat drift or extra release");
+            if(string.Join(",",events)!="8,-8,8,-8,8,-8")throw new Exception("Repeat drift or extra release");
             events.Clear();
             PanelMessage(erase.Handle,LeftDown,(IntPtr)1,center);
-            erase.RepeatBackspace(new System.Drawing.Point(-35,30),true);
+            events.Clear();
+            erase.RepeatBackspace(new System.Drawing.Point(-35,30),true,delay);
             PanelMessage(erase.Handle,LeftUp,IntPtr.Zero,center);
             if(events.Count!=0)throw new Exception("Backspace did not stop");
         }finally{panelDispatch=realPanel;events.Clear();}
@@ -506,7 +512,7 @@ sealed partial class App {
         foreach(bool third in new[]{false,true}){
             options.ThirdParty=third;options.VoiceKeyCode=(int)Keys.F2;
             BeginVoice();StartSystemInput();
-            if(receiver==null || receiver.TopMost || receiver.ShowInTaskbar || Visible || systemInput.Parent!=receiver)
+            if(receiver==null || !receiver.TopMost || receiver.ShowInTaskbar || Visible || systemInput.Parent!=receiver)
                 throw new Exception("Independent voice window");
             receiver.Opacity=0;receiver.Show();
             systemInput.Text="实时";systemInput.Text="实时听写";
