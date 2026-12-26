@@ -4,11 +4,9 @@ using System.Drawing.Drawing2D;
 
 sealed partial class App {
     ScanSession photoNotice;
-    bool noticeHidden;
     float nextDot;
     int dots;
     bool HasTranslation=>photoNotice!=null && photoNotice.translation!="";
-    void HideNotice(){noticeHidden=true;DropNotice();}
     Surface noticePanel;
     void DropNotice(){
         noticePanel?.Dispose();noticePanel=null;noticePages=null;
@@ -18,8 +16,7 @@ sealed partial class App {
     void ParkScan(){
         if(scan!=null){
             if(!scan.detail){CloseScan();return;}
-            bool hidden=noticeHidden;
-            MinimizeScan(scan);noticeHidden=hidden;
+            MinimizeScan(scan);
         }
         noticePanel?.Dispose();noticePanel=null;
         if(photoNotice!=null){
@@ -30,12 +27,12 @@ sealed partial class App {
     void MinimizeScan(ScanSession s){
         // The worker owns an independent crop. Never hold the mirror or the
         // full-size preview while waiting for a remote response.
-        if(s.page!=null)s.savedCenter=s.page.Center;
+        s.captureCenter=null;
         ReleaseMirror(s);
         s.preview?.Dispose();s.preview=null;
         s.frame?.Dispose();s.frame=null;
         s.page?.Dispose();s.page=null;
-        noticeHidden=false;dots=0;nextDot=0;s.detail=true;s.dragging=s.moving=s.gripReady=false;
+        dots=0;nextDot=0;s.detail=true;s.dragging=s.moving=s.gripReady=false;
         s.selection=s.picture=Rectangle.Empty;
         s.dirty=true;photoNotice=s;scan=null;
         CancelLeft();CancelRight();blockButtons=true;held=leftTrigger=false;
@@ -51,7 +48,7 @@ sealed partial class App {
         CloseScan();
     }
     void DrawNotice(bool visible,float fade){
-        if(photoNotice==null || noticeHidden)return;
+        if(photoNotice==null)return;
         if(!visible){noticePanel?.Draw(false);return;}
         if(noticePanel==null){
             noticePanel=new Surface("PhotoNotice",458,215,2);

@@ -250,6 +250,8 @@ sealed partial class App {
         }
         return board.Hit(origin,direction);
     }
+    // A quick right grip counts even while dragging. Two-hand scaling never arms a tap.
+    static bool GripTap(int before,int after,float duration)=>before==1 && after==0 && duration>=0 && duration<.27f;
     static bool DoubleGrip(float gap)=>gap>=0 && gap<.22f;
     void Track(){
         var r=steam.Right;var l=steam.Left;var eye=steam.Eye;
@@ -268,7 +270,7 @@ sealed partial class App {
         var ray=mode==2?l.Direction:r.Direction;
         if(mode==0 && grip!=0 && r.Trigger>.35f)return;
         if(mode!=grip){
-            if(grip==1 && mode==0 && Time-gripAt<.27f && Vector3.Distance(start,board.Center)<.025f)lastTap=Time;
+            if(GripTap(grip,mode,Time-gripAt))lastTap=Time;
             if(mode==1 && grip==0 && DoubleGrip(Time-lastTap)){
                 scale=1;board.Place(r.Position-Vector3.UnitY*.025f,eye,.79f);
             }

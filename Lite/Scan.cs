@@ -93,7 +93,7 @@ sealed partial class App {
         public Vector3 grabOffset;
         public float grabDepth;
         public bool rayGrab;
-        public Vector3? savedCenter;
+        public Vector3? captureCenter;
         public float scrollMax,scrollAt;
         public float captureAt,nextPaint,scroll;
         public CaptureRetry captureRetry;
@@ -235,7 +235,7 @@ sealed partial class App {
         if(retakeButton.Contains(p)){
             CancelScanTask(s);s.detail=false;
             s.preview?.Dispose();s.frame?.Dispose();s.preview=null;s.frame=null;
-            s.savedCenter=s.page.Center;s.moving=s.gripReady=false;
+            s.captureCenter=s.page.Center;s.moving=s.gripReady=false;
             s.page.Dispose();s.page=null;
             s.languages=Task.FromResult(s.vision?new string[0]:installedOcr);s.retake=true;
             s.captureRetry=default;
@@ -363,7 +363,7 @@ sealed partial class App {
         if(s.detail && s.page==null){
             foreach(var surface in surfaces)surface.Draw(false);
             s.page=new Surface("Scan",1440,1200);s.page.Connect(2);
-            s.page.Place(s.savedCenter??(steam.Eye+steam.Forward*.96f),steam.Eye,1.12f);
+            s.page.Place(steam.Eye+steam.Forward*.96f,steam.Eye,1.12f);
         }
         if(!s.detail && s.frame==null){
             if(s.view==IntPtr.Zero){
@@ -399,7 +399,7 @@ sealed partial class App {
             if(!s.vision)installedOcr=s.languages.Result;
             s.languages=null;
             s.page=new Surface("Scan",1440,1200);s.page.Connect(2);
-            s.page.Place(s.savedCenter??(steam.Eye+steam.Forward*.96f),steam.Eye,1.42f);
+            s.page.Place(s.captureCenter??(steam.Eye+steam.Forward*.96f),steam.Eye,1.42f);
         }
         if(steam.Refreshing){s.gripReady=s.moving=false;s.scrollAt=0;s.down=true;return;}
         leftTrigger=l.Valid && l.Trigger>(leftTrigger?.35f:.65f);

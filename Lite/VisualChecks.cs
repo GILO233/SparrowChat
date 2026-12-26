@@ -38,6 +38,8 @@ sealed partial class App {
         Log("Oblique cursor, front/back projection, scrolling hit targets and reversal passed");
     }
     static void VerifyInputResume(){
+        if(!GripTap(1,0,.2f) || GripTap(1,0,.27f) || GripTap(1,3,.1f) || GripTap(3,0,.1f) || GripTap(2,0,.1f))
+            throw new Exception("Right grip tap or scaling");
         if(!DoubleGrip(.21f) || DoubleGrip(.22f) || DoubleGrip(.31f))throw new Exception("Double grip timing");
         var effect=new Reveal();
         float initial=effect.Step(true,false,1);

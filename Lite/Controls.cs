@@ -97,7 +97,7 @@ sealed partial class App {
     bool BackAction(){
         if(Sending)return false;
         if(!Submenu && radial==null && activity=="" && !drawing && firstCode=="" && UndoQuickInsert())return true;
-        if(photoNotice!=null && !noticeHidden){HideNotice();return true;}
+        if(photoNotice!=null){CloseScan();return true;}
         if(Submenu){CloseSubmenu();return true;}
         if(radial!=null){CloseRadial();return true;}
         if(activity!=""){StopFeatures();Tip("已取消");return true;}

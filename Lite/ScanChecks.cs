@@ -14,12 +14,20 @@ sealed partial class App {
             doc.Literal("保留草稿");
             choosingPhrases=true;
             if(!BackAction() || Submenu)throw new Exception("Back should dismiss submenu");
-            photoNotice=new ScanSession{detail=true,translation="保留译文"};noticeHidden=false;
-            if(!BackAction() || !noticeHidden || !HasTranslation)throw new Exception("Back should hide notice only");
-            if(BackAction() || doc.Text!="保留草稿" || !HasTranslation)throw new Exception("Back at home should allow closing");
+            var dismissed=photoNotice=new ScanSession{detail=true,source="source",translation="译文"};
+            if(!BackAction() || photoNotice!=null || scan!=null || HasTranslation || dismissed.translation!="" || dismissed.source!="")
+                throw new Exception("Cancel should clear the photo result");
+            if(BackAction() || doc.Text!="保留草稿")throw new Exception("Back at home should allow closing");
+            var pendingText=new TaskCompletionSource<string>();
+            var jobCancel=new System.Threading.CancellationTokenSource();
+            var token=jobCancel.Token;
+            photoNotice=new ScanSession{detail=true,cancel=jobCancel,work=pendingText.Task};
+            if(!BackAction() || !token.IsCancellationRequested)throw new Exception("Notice job still running");
+            pendingText.SetResult("late result");
+            if(photoNotice!=null || scan!=null)throw new Exception("Late result after dismissal");
             waiting=true;
             if(!BackAction())throw new Exception("Back while awaiting candidates");
-        }finally{doc=saved;waiting=pending;CloseScan();noticeHidden=false;blockButtons=false;}
+        }finally{doc=saved;waiting=pending;CloseScan();blockButtons=false;}
         using(var surface=new Surface("NoticeCheck",458,215,2))
         using(var g=surface.Paint()){
             string fiveRows="一\n二\n三\n四\n五";
@@ -191,7 +199,7 @@ sealed partial class App {
                 PollScan(s,http);
             }
             ParkScan();
-            if(photoNotice!=s || noticeHidden || s.translation!="你好，世界！" || doc.Text!=draft)throw new Exception("OCR result");
+            if(photoNotice!=s || s.translation!="你好，世界！" || doc.Text!=draft)throw new Exception("OCR result");
             RestoreDetail();s.page=new Surface("TestScan",1440,1200);
             PaintScan(s);SnapshotImage(s.page.Image,"scan-result.png");
             var realClipboard=writeClipboard;
@@ -234,13 +242,14 @@ sealed partial class App {
             PaintScan(s);Log("Vision cropped PNG and single request passed");
             s.vision=false;
             ScanPress(s,new Point(810,40));
-            if(noticeHidden || !HasTranslation)throw new Exception("Hide must keep notice");
+            if(!HasTranslation || s.captureCenter.HasValue)throw new Exception("Hide must keep notice");
             if(scan!=null || photoNotice!=s || s.frame!=null || s.preview!=null || s.page!=null)throw new Exception("Retained capture");
             RestoreDetail();s.page=new Surface("TestScan",1440,1200);PaintScan(s);
             if(!s.detail || s.translation!="视觉译文")throw new Exception("Missing full result");
-            ParkScan();BackAction();ParkScan();
-            if(!noticeHidden || !HasTranslation || s.translation!="视觉译文")throw new Exception("Hidden translation");
-            Log("Park OCR and translation, restore completed result and respect explicit hide passed");
+            s.page.Center=new System.Numerics.Vector3(2,3,4);
+            ParkScan();
+            if(!HasTranslation || s.translation!="视觉译文" || s.captureCenter.HasValue)throw new Exception("Parked result position");
+            Log("Park OCR and translation without retaining the page position passed");
             RestoreDetail();ScanPress(s,new Point(1290,40));
             if(scan!=null || photoNotice!=null || doc.Text!=draft)throw new Exception("Close photoNotice");
             blockButtons=false;
