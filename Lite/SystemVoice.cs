@@ -40,14 +40,17 @@ sealed partial class App {
     }
     void EnsureReceiver(){
         if(receiver!=null && !receiver.IsDisposed)return;
+        using(var pixels=PanelPixels.Enter())CreateReceiver(pixels);
+    }
+    void CreateReceiver(PanelPixels pixels){
         var area=Screen.FromHandle(GetForegroundWindow()).WorkingArea;
-        var popup=receiver=new InputPanel{Text="雀语输入法 · 输入面板",TopMost=true,ShowInTaskbar=false,
+        var popup=new InputPanel{Text="雀语输入法 · 输入面板",TopMost=true,ShowInTaskbar=false,
             FormBorderStyle=FormBorderStyle.None,StartPosition=FormStartPosition.Manual,Font=Font,
-            BackColor=Ink,Opacity=.98,ClientSize=new Size(394,104),Cursor=Cursors.SizeAll,KeyPreview=true};
+            BackColor=Ink,AutoScaleMode=AutoScaleMode.None,ClientSize=new Size(394,104),Cursor=Cursors.SizeAll,KeyPreview=true};
+        receiver=popup;
         popup.Location=new Point(area.Right-popup.Width-18,area.Bottom-popup.Height-18);
         for(int i=0;i<3;i++){
             var key=new PanelKey(i);
-            key.SetBounds(18+124*i,18,110,68);
             key.Click+=(s,e)=>PressPanelKey(key.Index);
             popup.Controls.Add(key);
         }
@@ -59,6 +62,10 @@ sealed partial class App {
                 e.Cancel=true;CancelReceiverVoice();
             }
         };
+        int dpi=pixels.Dpi(popup.Handle);
+        popup.LayoutPixels(dpi,popup.Location);
+        int margin=(18*dpi+48)/96;
+        popup.Location=new Point(area.Right-popup.Width-margin,area.Bottom-popup.Height-margin);
         RenewReceiverField();
     }
     bool CancelReceiverVoice(){
@@ -66,6 +73,9 @@ sealed partial class App {
         StopFeatures();return true;
     }
     void RenewReceiverField(){
+        using(PanelPixels.Enter())CreateReceiverField();
+    }
+    void CreateReceiverField(){
         receiverField?.Dispose();
         var field=receiverField=new TextBox{Multiline=true,BackColor=receiver.BackColor,ForeColor=receiver.BackColor,
             BorderStyle=BorderStyle.None,ShortcutsEnabled=true};

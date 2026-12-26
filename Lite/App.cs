@@ -54,8 +54,8 @@ sealed partial class App:Form {
         using(var icon=new Icon(stream,size,size))return (Icon)icon.Clone();
     }
     App(){
-        sendState=Emit;sendChat=text=>Chatbox.Send(text,options.OscPort);
-        Text=Options.InstanceName+" 0.60.9";Icon=BrandIcon(32);
+        sendState=Emit;sendChat=text=>Chatbox.Send(text,options.OscPort,!options.MuteChatSound);
+        Text=Options.InstanceName+" 0.60.10";Icon=BrandIcon(32);
         ClientSize=new Size(1000,620);FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;
         BackColor=Ink;ForeColor=Color.White;DoubleBuffered=true;KeyPreview=true;
         Font=new Font("Microsoft YaHei UI",10);

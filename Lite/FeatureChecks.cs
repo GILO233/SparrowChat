@@ -5,11 +5,62 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Linq;
+using System.Drawing;
 using System.Windows.Forms;
 
 sealed partial class App {
     [System.Runtime.InteropServices.DllImport("user32.dll",EntryPoint="SendMessageW")]
     static extern IntPtr PanelMessage(IntPtr hwnd,int msg,IntPtr w,IntPtr l);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern int GetWindowRgn(IntPtr hwnd,IntPtr region);
+    [System.Runtime.InteropServices.DllImport("user32.dll",EntryPoint="SendMessageW")]
+    static extern IntPtr PanelDpiMessage(IntPtr hwnd,int msg,IntPtr w,ref Rectangle suggestedRect);
+    static void VerifyPanelScales(InputPanel panel){
+        using(var pixels=PanelPixels.Enter()){
+            int dpi=panel.PanelDpi;
+            var original=panel.Location;
+            try{
+                foreach(int percent in new[]{100,125,150,175,200,225,250,100}){
+                    int target=96*percent/100;
+                    var origin=Screen.FromHandle(panel.Handle).WorkingArea.Location;
+                    // The four native RECT fields are left, top, right, bottom.
+                    var rect=new Rectangle(origin.X,origin.Y,origin.X+(394*percent+50)/100,origin.Y+104*percent/100);
+                    PanelDpiMessage(panel.Handle,0x02E0,(IntPtr)(target|(target<<16)),ref rect);
+                    int w=panel.Width,h=panel.Height;
+                    if(panel.PanelDpi!=target || w!=(394*percent+50)/100 || h!=104*percent/100)throw new Exception("Panel DPI size "+percent);
+                    using(var frame=new Bitmap(w,h))
+                    using(var shot=new Bitmap(w,h))
+                    using(var g=Graphics.FromImage(shot))
+                    using(var empty=new Region(Rectangle.Empty)){
+                        panel.DrawToBitmap(frame,panel.ClientRectangle);
+                        var handle=empty.GetHrgn(g);
+                        try{
+                            if(GetWindowRgn(panel.Handle,handle)!=3)throw new Exception("Missing rounded window region");
+                            using(var mask=Region.FromHrgn(handle)){
+                                foreach(var key in panel.Controls.OfType<PanelKey>())
+                                    if(!panel.ClientRectangle.Contains(key.Bounds) || key.Width<110*percent/100)
+                                        throw new Exception("Button scaling "+percent);
+                                g.Clear(Color.FromArgb(34,34,34));g.Clip=mask;g.DrawImageUnscaled(frame,0,0);
+                                int r=22*percent/100;
+                                for(int y=0;y<r;y++)for(int x=0;x<r;x++)for(int corner=0;corner<4;corner++){
+                                    int i=(corner&1)==0?x:w-1-x,j=corner<2?y:h-1-y;
+                                    if(!mask.IsVisible(i,j)){
+                                        if(x==r-1 && y==r-1)throw new Exception("Excessive clipping");
+                                        continue;
+                                    }
+                                    // Farther in, the key's own antialiased corner may start.
+                                    if(x>=r/2 && y>=r/2)continue;
+                                    if((x==0 && y==0) || frame.GetPixel(i,j).ToArgb()!=Ink.ToArgb())
+                                        throw new Exception($"Panel rim {percent}% at {i},{j}: {frame.GetPixel(i,j)}");
+                                }
+                                SnapshotImage(shot,"panel-"+percent+".png");
+                            }
+                        }finally{empty.ReleaseHrgn(handle);}
+                    }
+                }
+            }finally{panel.LayoutPixels(dpi,original);}
+        }
+    }
     sealed class MockApi:HttpMessageHandler {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage msg,CancellationToken token){
             if(msg.Method==HttpMethod.Get){
@@ -193,7 +244,7 @@ sealed partial class App {
             panelDispatch=keys=>{events.AddRange(keys);return keys.Length;};
             var center=(IntPtr)((30<<16)|52);
             var fg=GetForegroundWindow();
-            if(form.Region==null || form.Region.IsVisible(0,0) || !form.Region.IsVisible(12,35))
+            if(form.Region==null || form.Region.IsVisible(0,0) || !form.Region.IsVisible(12,form.Height/2))
                 throw new Exception("Panel rim");
             foreach(Control control in buttons.Cast<Control>().Concat(new Control[]{form})){
                 if(PanelMessage(control.Handle,MouseActivate,form.Handle,IntPtr.Zero)!=(IntPtr)NoActivate)
@@ -227,7 +278,7 @@ sealed partial class App {
             events.Clear();
             PanelMessage(erase.Handle,LeftDown,(IntPtr)1,center);
             events.Clear();
-            erase.RepeatBackspace(new System.Drawing.Point(-35,30),true,delay);
+            erase.RepeatBackspace(new System.Drawing.Point(-erase.Width,30),true,delay);
             PanelMessage(erase.Handle,LeftUp,IntPtr.Zero,center);
             if(events.Count!=0)throw new Exception("Backspace did not stop");
         }finally{panelDispatch=realPanel;events.Clear();}
@@ -434,6 +485,9 @@ sealed partial class App {
             if(warning==null || defaults.OscPort!=9000 || defaults.Layout!=Options.RadialLayoutId ||
                 Directory.GetFiles(dir,"options.json.invalid-*").Length!=1 ||
                 Options.Load(path,out warning).OscPort!=9000 || warning!=null)throw new Exception("Broken settings recovery");
+            if(new Options().MuteChatSound || Options.Decode(Encoding.UTF8.GetBytes("{}")).Upgrade().MuteChatSound ||
+               !Options.Decode(Options.Encode(new Options{MuteChatSound=true})).Upgrade().MuteChatSound)
+                throw new Exception("Chatbox sound defaults or persistence");
             foreach(int n in new[]{0,-1,1,9000,9100,65535,65536}){
                 var o=Options.Decode(Options.Encode(new Options{OscPort=n})).Upgrade();
                 if(o.OscPort!=(n<1 || n>65535?9000:n))throw new Exception("OSC port validation");
@@ -443,8 +497,8 @@ sealed partial class App {
             int port=((System.Net.IPEndPoint)udp.Client.LocalEndPoint).Port;
             udp.Client.ReceiveTimeout=2000;
             var src=new System.Net.IPEndPoint(System.Net.IPAddress.Any,0);
-            Chatbox.Send("test",port);Chatbox.Typing(true,port);Chatbox.Typing(false,port);
-            foreach(var packet in new[]{Chatbox.Packet("test"),Chatbox.TypingPacket(true),Chatbox.TypingPacket(false)})
+            Chatbox.Send("test",port,true);Chatbox.Send("test",port,false);Chatbox.Typing(true,port);Chatbox.Typing(false,port);
+            foreach(var packet in new[]{Chatbox.Packet("test"),Chatbox.Packet("test",false),Chatbox.TypingPacket(true),Chatbox.TypingPacket(false)})
                 if(!udp.Receive(ref src).SequenceEqual(packet))throw new Exception("OSC custom endpoint");
         }
         int pending=3,attempts=0,closes=0;
@@ -515,6 +569,7 @@ sealed partial class App {
             if(receiver==null || !receiver.TopMost || receiver.ShowInTaskbar || Visible || systemInput.Parent!=receiver)
                 throw new Exception("Independent voice window");
             receiver.Opacity=0;receiver.Show();
+            if(!third)VerifyPanelScales((InputPanel)receiver);
             systemInput.Text="实时";systemInput.Text="实时听写";
             if(doc.Text!="实时听写")throw new Exception("Dictation preview");
             using(var preview=new System.Drawing.Bitmap(receiver.Width,receiver.Height)){

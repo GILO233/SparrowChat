@@ -6,7 +6,7 @@ using System.Runtime.Serialization.Json;
 public sealed class Options {
     public string Url="https://api.openai.com/v1",Key="",Chat="gpt-4.1-mini",Speech="gpt-4o-mini-transcribe",Target="英语";
     public int OscPort=Chatbox.DefaultPort;
-    public bool Cloud,Typing=true,ShareInput;
+    public bool Cloud,Typing=true,ShareInput,MuteChatSound;
     public string VoiceUrl="https://api.openai.com/v1",VoiceKey="";
     public decimal Temperature=0.3m;
     internal const int HoneycombLayout=0,RadialLayoutId=4;

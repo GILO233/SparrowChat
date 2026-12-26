@@ -128,7 +128,7 @@ sealed partial class App {
                 int currentPage=0;
                 void Page(int n){
                     currentPage=n;
-                    hint.Text=n==0?"保存后下次启动沿用所选布局。":"";
+                    hint.Text="";hint.Visible=n!=0;
                     hint.Bounds=n==1 || n==4?new Rectangle(354,398,194,54):new Rectangle(198,411,350,28);
                     for(int i=0;i<pages.Length;i++){
                         pages[i].Visible=n==i;tabs[i].BackColor=n==i?Ink:Slate;tabs[i].ForeColor=n==i?Teal:Color.White;
@@ -168,6 +168,12 @@ sealed partial class App {
                 port.SetBounds(460,315,106,30);pages[0].Controls.Add(port);
                 var claim=new CheckBox{Text="启用 SteamVR 叠加层全局输入，键盘展开时屏蔽冲突操作",Checked=!options.ShareInput};
                 claim.SetBounds(0,345,560,30);pages[0].Controls.Add(claim);
+                var notify=new CheckBox{Text="发送消息时播放提示音（需对方已开启）",Checked=!options.MuteChatSound};
+                // Keep the last row left of the footer buttons without extending the full-width page over them.
+                pages[0].Height=claim.Bottom;
+                notify.SetBounds(pages[0].Left+claim.Left,pages[0].Bottom,350,30);
+                notify.Visible=false;f.Controls.Add(notify);
+                pages[0].VisibleChanged+=(s,e)=>notify.Visible=pages[0].Visible;
                 var claimHint=new ToolTip();
                 claimHint.SetToolTip(port,"VRChat 的 OSC 接收端口，默认 9000。聊天和输入状态均发送到本机。");
                 f.Disposed+=(s,e)=>claimHint.Dispose();
@@ -196,7 +202,6 @@ sealed partial class App {
                         steam.CheckPriority()?"SteamVR 已允许叠加层全局输入。":
                         steam.PriorityOff?(askedPriority && !explicitlyEnabled?"全局输入未开启，重新勾选并保存可再次申请。":"全局输入尚未开启，保存后可确认开启。"):"无法读取权限，请检查 SteamVR 开发者设置。";
                     claimHint.SetToolTip(claim,explanation);
-                    if(currentPage==0)hint.Text=explanation;
                 }
                 claim.CheckedChanged+=(s,e)=>{explicitlyEnabled=claim.Checked;ShowClaim();};
                 pages[0].VisibleChanged+=(s,e)=>{if(pages[0].Visible)ShowClaim();};
@@ -511,7 +516,7 @@ sealed partial class App {
                 Options Current()=>new Options{ChatStyle=chatStyle.Text,PhotoStyle=photoStyle.Text,DisableChatHistory=!history.Checked,OscPort=(int)port.Value,ChineseEngine=enginePick.SelectedIndex,Phrases=Array.ConvertAll(phraseFields,x=>x.Text),CopyPhrase=copyPhrase.Checked,Buttons=Array.ConvertAll(mappings,b=>PadMap.Id(b.SelectedIndex)),Url=url.Text.Trim(),Key=key.Text.Trim(),Chat=model.Text.Trim(),Target=CustomLanguage(target.Text),
                     AutoTranslate=automatic.Checked,AppendTranslation=!replaceText.Checked,GoogleSpeech=mode.SelectedIndex==3,GoogleLanguage=voiceTags[spokenLang.SelectedIndex],Temperature=temp.Value,VoiceUrl=audioUrl.Text.Trim(),VoiceKey=audioKey.Text.Trim(),Cloud=apiMode(),
                     ThirdParty=mode.SelectedIndex==2,VoiceKeyCode=(int)Combo(),VoiceTriggerMode=trigger.SelectedIndex,VoiceEndWaitSeconds=options.VoiceEndWaitSeconds,VoiceIdleSeconds=options.VoiceIdleSeconds,
-                    Speech=speech.Text.Trim(),Typing=typing.Checked,ShareInput=!claim.Checked,Layout=LayoutIds[keyboard.SelectedIndex],
+                    Speech=speech.Text.Trim(),Typing=typing.Checked,MuteChatSound=!notify.Checked,ShareInput=!claim.Checked,Layout=LayoutIds[keyboard.SelectedIndex],
                     Vision=vision.SelectedIndex==1,VisionModel=visionModel.Text.Trim(),VisionUrl=visionUrl.Text.Trim(),VisionKey=visionKey.Text.Trim(),ScanLanguage=SourceTag(),ScanTarget=StandardTargets[destination.SelectedIndex]};
                 testVoice.Click+=async(s,e)=>{
                     if(voiceTest!=null){voiceTest.Cancel();return;}
@@ -689,6 +694,18 @@ sealed partial class App {
                     f.Shown+=(s,e)=>{
                         FillSources(System.Threading.Tasks.Task.Run(OcrLanguages).GetAwaiter().GetResult());
                         Page(0);
+                        if(!notify.Visible || notify.Left!=pages[0].Left+typing.Left || notify.Top!=pages[0].Top+claim.Bottom ||
+                           !f.ClientRectangle.Contains(notify.Bounds) || notify.Checked==options.MuteChatSound)
+                            throw new Exception("Chatbox sound setting");
+                        foreach(var button in new[]{cancel,ok}){
+                            // The invisible test form cannot reliably use native window hit testing.
+                            if(!button.Visible || !f.ClientRectangle.Contains(button.Bounds) ||
+                               f.Controls.Cast<Control>().Any(c=>c!=button && c.Visible && c.Bounds.IntersectsWith(button.Bounds)))
+                                throw new Exception("Keyboard footer obscured");
+                        }
+                        notify.Checked=!notify.Checked;
+                        if(Current().MuteChatSound==options.MuteChatSound)throw new Exception("Chatbox sound toggle");
+                        notify.Checked=!notify.Checked;
                         decimal priorPort=port.Value;port.Value=9100;
                         if(Current().OscPort!=9100)throw new Exception("OSC settings");
                         port.Value=priorPort;
@@ -708,6 +725,7 @@ sealed partial class App {
                             if(n==6 || n==11)vision.SelectedIndex=n==11?1:0;
                             if(n==13)Page(6);
                             if(n<12)Page(n==11?4:n>=8?0:n>=5?n-2:Math.Min(n,2));
+                            if(notify.Visible!=pages[0].Visible)throw new Exception("Chatbox sound page visibility");
                             if((n==6 || n==11) && (source.Visible!=(n==6) || visionModel.Visible!=(n==11) || Current().Vision!=(n==11)))
                                 throw new Exception("Photo mode selection");
                             if(n>=8 && n<=10){

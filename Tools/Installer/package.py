@@ -7,7 +7,7 @@ repo=Path(__file__).resolve().parents[2]
 src=repo/"BuildRelease"
 out=repo/"obj"/"Installer"
 out.mkdir(parents=True,exist_ok=True)
-version="0.60.9"
+version="0.60.10"
 target=out/"setup.msi"
 target.parent.mkdir(exist_ok=True)
 os.chdir(out)
