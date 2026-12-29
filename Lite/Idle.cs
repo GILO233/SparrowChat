@@ -10,7 +10,7 @@ sealed partial class App {
     }
     void SleepEngine(){
         long started=Surface.Recording && rime!=null?System.Diagnostics.Stopwatch.GetTimestamp():0;
-        rime?.Dispose();rime=null;waiting=false;
+        ReleaseEngine();waiting=false;
         Surface.Timing("Input worker shutdown",started);
         currentEngine=-1;sleeping=true;
     }
@@ -29,7 +29,7 @@ sealed partial class App {
         if(steam?.Visible==true)PreparePointer();
         if(scan==null)Compact(false);
         // A failed worker must not poison future opens or cause retries on every tick.
-        if(rime==null && (sleeping || reopening))StartEngine(options.ChineseEngine);
+        if(!HasEngine && (sleeping || reopening))StartEngine(options.ChineseEngine);
     }
     void ReleaseKeyboard(){
         hiddenSince=-1;

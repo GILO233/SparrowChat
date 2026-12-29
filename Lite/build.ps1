@@ -78,7 +78,7 @@ foreach($dirName in $targets){
         [IO.File]::WriteAllText("$target/Data/SteamVR/actions.json",$actionsJson,$utf8)
         [IO.File]::WriteAllText("$target/Data/SteamVR/touch.json",($touch|ConvertTo-Json -Depth 16),$utf8)
     }
-    foreach($file in 'SparrowGlide.dll','PinyinMetrics.exe','PinyinD3D.dll','SparrowOcr.dll','SparrowChat.exe'){
+    foreach($file in 'SparrowGlide.dll','PinyinMetrics.exe','PinyinD3D.dll','SparrowOcr.dll','SparrowIme.dll','SparrowChat.exe'){
         Copy-Item -LiteralPath "$out/$file" -Destination $target
     }
 }

@@ -6,29 +6,28 @@ using System.Threading;
 using System.Threading.Tasks;
 
 sealed partial class App {
-    const int WindowsEngine=0,LightEngine=1,FullEngine=2;
-    static readonly string[] EngineNames={"微软拼音（推荐）","离线拼音（轻量版）","离线拼音（完整版）"};
-    static readonly string[] EngineLabels={"微软拼音","离线拼音（轻量版）","离线拼音（完整版）"};
+    const int WindowsEngine=0,LightEngine=1,FullEngine=2,CurrentEngine=3;
+    static readonly string[] EngineNames={"微软拼音（推荐）","离线拼音（轻量版）","离线拼音（完整版）","使用当前输入法"};
+    static readonly string[] EngineLabels={"微软拼音","离线拼音（轻量版）","离线拼音（完整版）","使用当前输入法"};
     int currentEngine=-1;
     event Action EngineChanged;
-    string Engine=>rime==null?(currentEngine<0?"待机":"不可用"):rime.Ready?EngineLabels[currentEngine]:"启动中";
+    string Engine=>panelIme!=null?panelIme.Name:rime==null?(currentEngine<0?"待机":"不可用"):rime.Ready?EngineLabels[currentEngine]:"启动中";
     static string RimeData=>Path.Combine(Data,"VRRime");
     void StartEngine(int selection){
-        // The helper owns all native engine resources. Do not launch the next
-        // helper until the previous pipe, process and worker have been closed.
-        rime?.Dispose();rime=null;sleeping=false;
+        // Release the old worker or focused composition before switching.
+        ReleaseEngine();sleeping=false;
         var models=selection==FullEngine?ModelStore.Location():null;
         if(selection==FullEngine && models==null){
             selection=LightEngine;
             Tip("未安装完整模型，已切换到离线拼音（轻量版）");
         }
         currentEngine=selection;
-        rime=new RimeSession(RimeData,selection==WindowsEngine,selection==LightEngine,models){MeasureQueries=Surface.Recording};
+        if(selection==CurrentEngine)panelIme=new PanelIme(this);
+        else rime=new RimeSession(RimeData,selection==WindowsEngine,selection==LightEngine,models){MeasureQueries=Surface.Recording};
         Log("Chinese engine starting "+selection);
         var code=doc.RimeCode;
-        waiting=code!=null;
-        if(waiting)rime.Submit(code,doc.RimeContext);
-        else spiral.Rebind(Basic,continuing);
+        SubmitEngine(code);
+        if(!waiting)spiral.Rebind(Basic,continuing);
         repaint=redraw=resetRows=true;
     }
 }

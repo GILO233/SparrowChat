@@ -27,7 +27,15 @@ public sealed class Options {
     }
     public string ScanLanguage="en-US",ScanTarget="简体中文";
     public int[] Buttons=PadMap.Default();
-    public bool HasTranslationKey()=>!string.IsNullOrWhiteSpace(Key);
+    internal const string IndexUrl="https://index-translate.bilibili.com/v1";
+    internal const string IndexChat="Index-Nailong-9B",IndexVision="Index-Translate-35B-A3B";
+    internal static bool PublicIndex(string url){
+        var address=url?.Trim().TrimEnd('/');
+        return address==IndexUrl || address==IndexUrl+"/chat/completions";
+    }
+    internal static Options FirstRun()=>new Options{Url=IndexUrl,Chat=IndexChat,Vision=true,
+        VisionUrl=IndexUrl,VisionModel=IndexVision};
+    public bool TranslationReady()=>PublicIndex(Url) || !string.IsNullOrWhiteSpace(Key);
     public Options ForTarget(string language){
         var copy=(Options)MemberwiseClone();copy.Target=language;return copy;
     }
@@ -62,11 +70,11 @@ public sealed class Options {
         VisionUrl=VisionUrl??"https://api.openai.com/v1";VisionKey=VisionKey??"";VisionModel=VisionModel??"";
         if(Phrases==null || Phrases.Length!=8)Array.Resize(ref Phrases,8);
         if(OscPort<1 || OscPort>65535)OscPort=Chatbox.DefaultPort;
-        if(ChineseEngine<0 || ChineseEngine>2)ChineseEngine=0;
+        if(ChineseEngine<0 || ChineseEngine>3)ChineseEngine=0;
         if(Layout!=2 && Layout!=3 && Layout!=4)Layout=HoneycombLayout;
         if(string.IsNullOrWhiteSpace(ScanLanguage))ScanLanguage="en-US";
         if(string.IsNullOrWhiteSpace(ScanTarget))ScanTarget="简体中文";
-        if(!HasTranslationKey())AutoTranslate=false;
+        if(!TranslationReady())AutoTranslate=false;
         if(Version<2){
             VoiceUrl=Url;VoiceKey=Cloud?Key:"";Temperature=.3m;Version=2;
         }
@@ -142,7 +150,7 @@ public sealed class Options {
             return value.Upgrade();
         }
         string legacy=Path.ChangeExtension(path,"bin");
-        if(!File.Exists(legacy))return new Options();
+        if(!File.Exists(legacy))return FirstRun();
         var o=Decode(ProtectedData.Unprotect(File.ReadAllBytes(legacy),null,DataProtectionScope.CurrentUser)).Upgrade();
         if(path==FileName)try{o.Save();}catch(IOException){}catch(UnauthorizedAccessException){}
         return o;

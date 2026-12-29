@@ -7,7 +7,7 @@ using VRPinyin.Kuaizi;
 public sealed class Composition {
     sealed class Cell {
         public string key,text,anchor;
-        public bool confirmed;
+        public bool confirmed,unresolved;
     }
     readonly List<Cell> cells=new List<Cell>();
     readonly List<string[]> choices=new List<string[]>();
@@ -19,6 +19,7 @@ public sealed class Composition {
     public int Target {get;private set;}=-1;
     public int Start {get;private set;}=-1;
     public int Count=>cells.Count;
+    public bool NeedsSelection=>cells.Any(c=>c.unresolved);
     public string Text=>string.Concat(cells.Select(c=>c.text));
     public string At(int i)=>cells[i].text;
     public string Spelling {get;private set;}="";
@@ -152,7 +153,7 @@ public sealed class Composition {
             return string.Join("'",codes)+"'"+RimeCode;
         }
     }
-    public bool ApplyRime(string[] ranked,string contextual=null){
+    public bool ApplyRime(string[] ranked,string contextual=null,bool allowPrefix=false){
         if(RimeCode==null || ranked==null)return false;
         int length=Cursor-Start;
         // A contextual suggestion is safe only if it preserves the exact committed prefix.
@@ -165,26 +166,49 @@ public sealed class Composition {
         }
         var native=ranked.Where(t=>!string.IsNullOrEmpty(t)).Select(Split)
             .Where(w=>w.Length>0 && w.Length<=length).ToArray();
-        if(!native.Any(w=>w.Length==length))return false;
+        if(!native.Any(w=>w.Length==length)){
+            if(!allowPrefix || native.Length==0 || editing)return false;
+            labels.Clear();unique.Clear();choices.Clear();
+            foreach(var w in native)Add(w);
+            var best=choices[0];
+            for(int i=0;i<length;i++){
+                var cell=cells[Start+i];
+                cell.unresolved=i>=best.Length;
+                cell.text=cell.unresolved?Spell(cell.key):best[i];
+            }
+            return true;
+        }
         labels.Clear();unique.Clear();choices.Clear();
-        if(editing)Add(new[]{cells[Start].text});
+        if(editing && !cells[Start].unresolved)Add(new[]{cells[Start].text});
         // Wanxiang lists 嗯 under n/ng, which have no standalone VR gesture.
         if(length==1 && cells[Start].key=="EN"){
             Add(native[0]);
             Add(Split("嗯"));
         }
-        foreach(var w in native.Where(w=>w.Length==length).Take(length==1?160:3))Add(w);
+        foreach(var w in native.Where(w=>w.Length==length).Take(length==1 || allowPrefix?160:3))Add(w);
         if(editing)return true;
         if(length>1){
-            foreach(var w in native.Where(w=>w.Length>1 && w.Length<length).Take(8))Add(w);
+            foreach(var w in native.Where(w=>w.Length>1 && w.Length<length).Take(allowPrefix?160:8))Add(w);
             Add(new[]{choices[0][0]});
             foreach(var w in native.Where(w=>w.Length==1))Add(w);
         }
         for(int i=0;i<length;i++){
             var c=cells[Start+i];
-            c.text=choices[0][i];
+            c.unresolved=false;c.text=choices[0][i];
         }
         return true;
+    }
+    // Preserve the active wheel index and preview when an IME publishes another page.
+    public int AppendImePage(string[] words){
+        if(Start<0 || choices.Count==0 || words==null)return 0;
+        int before=choices.Count;
+        foreach(var word in words){
+            if(choices.Count>=160)break;
+            if(string.IsNullOrEmpty(word))continue;
+            var parts=Split(word);
+            if(parts.Length<=Cursor-Start)Add(parts);
+        }
+        return choices.Count-before;
     }
     static string[] Split(string text){
         var result=new List<string>();
@@ -198,7 +222,7 @@ public sealed class Composition {
         bool more=Start+words.Length<Cursor;
         for(int j=0;j<words.Length;j++){
             var c=cells[Start+j];
-            c.confirmed=true;
+            c.unresolved=false;c.confirmed=true;
             c.text=words[j];
         }
         Dismiss();

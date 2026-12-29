@@ -55,7 +55,7 @@ sealed partial class App:Form {
     }
     App(){
         sendState=Emit;sendChat=text=>Chatbox.Send(text,options.OscPort,!options.MuteChatSound);
-        Text=Options.InstanceName+" 0.60.11";Icon=BrandIcon(32);
+        Text=Options.InstanceName+" 0.60.12";Icon=BrandIcon(32);
         ClientSize=new Size(1000,620);FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;
         BackColor=Ink;ForeColor=Color.White;DoubleBuffered=true;KeyPreview=true;
         Font=new Font("Microsoft YaHei UI",10);
@@ -131,7 +131,7 @@ sealed partial class App:Form {
     protected override void Dispose(bool disposing){
         if(disposing){
             Application.RemoveMessageFilter(voiceKeys);
-            CancelOutgoing();StopRecording(false);Disconnect();CloseScan();CancelWork();DisposeReceiver();rime?.Dispose();
+            CancelOutgoing();StopRecording(false);Disconnect();CloseScan();CancelWork();ReleaseEngine();DisposeReceiver();
             tray.ContextMenuStrip?.Dispose();tray.Dispose();timer.Dispose();
             foreach(var t in surfaces)t.Dispose();
             ClearPixelFonts();
@@ -281,7 +281,7 @@ sealed partial class App:Form {
             if(!Visible){
                 timer.Interval=connecting!=null?32:250;
                 if(!compact)ReleaseKeyboard();
-                if(rime!=null)SleepEngine();
+                if(HasEngine)SleepEngine();
                 return;
             }
             timer.Interval=16;EnsureKeyboard();
@@ -616,7 +616,7 @@ sealed partial class App:Form {
             }
             RestartGuard.Parse(args);
             bool verify=Array.Exists(args,a=>a.StartsWith("-verify"));
-            Logging=verify;
+            Logging=verify && Array.IndexOf(args,"-show-result")<0;
             if(verify && Array.IndexOf(args,"-snapshots")>=0)
                 snapshotDir=Directory.CreateDirectory(Path.Combine(Root,"TestResults","Images")).FullName;
             if(Array.IndexOf(args,"-verify-http")>=0)return VerifyHttp();
@@ -642,6 +642,7 @@ sealed partial class App:Form {
                     if(Array.IndexOf(args,"-verify-tray")>=0)return app.VerifyTray();
                     if(Array.IndexOf(args,"-verify-memory")>=0)return app.VerifyMemory();
                     if(Array.IndexOf(args,"-verify-radial")>=0)return app.VerifyRadial();
+                    if(Array.IndexOf(args,"-verify-current-ime")>=0)return app.VerifyCurrentIme(Array.IndexOf(args,"-show-result")>=0);
                     if(verify)app.StartEngine(LightEngine);
                     if(Array.IndexOf(args,"-verify-engines")>=0)return app.VerifyEngines();
                     if(Array.IndexOf(args,"-verify-features")>=0)return app.VerifyFeatures();

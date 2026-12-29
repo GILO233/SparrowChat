@@ -69,6 +69,14 @@ sealed partial class App {
                 return new HttpResponseMessage{Content=new StringContent("{\"data\":[{\"id\":\"z\"},{\"id\":\"a\"},{\"id\":\"a\"}]}")};
             }
             var body=await msg.Content.ReadAsStringAsync().ConfigureAwait(false);
+            if(msg.RequestUri.Host=="index-translate.bilibili.com"){
+                if(msg.RequestUri.AbsolutePath!="/v1/chat/completions" || msg.Headers.Authorization!=null ||
+                   msg.Headers.UserAgent.ToString()!="Index-Translate-Client/1.0" || body.Contains("never-forward"))
+                    throw new Exception("Public translation request");
+                if(!body.Contains(body.Contains("image_url")?Options.IndexVision:Options.IndexChat))
+                    throw new Exception("Public model ID");
+                return new HttpResponseMessage{Content=new StringContent("{\"choices\":[{\"message\":{\"content\":\"ok\"}}]}")};
+            }
             bool glm=msg.RequestUri.Host=="open.bigmodel.cn";
             string root=glm?"/api/paas/v4":"/v1";
             bool audio=msg.RequestUri.AbsolutePath==root+"/audio/transcriptions";
@@ -163,7 +171,7 @@ sealed partial class App {
         void Run(string label,bool begin,ForegroundStamp first,ForegroundStamp current,bool safe,int tapResult,
                  bool movedAfterTap,int expectedRequests,string expectedKeys,bool tryBeforeGrace=false){
             VoiceAltFallback fallback=default;
-            if(begin)fallback.Begin(first);
+            if(begin)fallback.Begin(first,tryBeforeGrace);
             var sent=new System.Collections.Generic.List<int>();
             int requests=0;
             ForegroundStamp Read()=>current;
@@ -173,10 +181,12 @@ sealed partial class App {
                 return keys.Length==2?tapResult:keys.Length;
             }
             if(tryBeforeGrace){
-                fallback.Poll(.1f,receiverWindow,Read,_=>safe,Send,()=>requests++);
+                fallback.Poll(.299f,receiverWindow,Read,_=>safe,Send,()=>requests++);
                 if(requests!=0 || sent.Count!=0)throw new Exception("Alt ran before grace");
             }
-            fallback.Poll(.4f,receiverWindow,Read,_=>safe,Send,()=>requests++);
+            fallback.Poll(tryBeforeGrace ? .30f : 0f,receiverWindow,Read,_=>safe,Send,()=>requests++);
+            if(requests!=expectedRequests || string.Join(",",sent)!=expectedKeys)
+                throw new Exception("Alt timing "+label);
             fallback.Poll(.75f,receiverWindow,Read,_=>safe,Send,()=>requests++);
             if(requests!=expectedRequests || string.Join(",",sent)!=expectedKeys)
                 throw new Exception("Voice Alt "+label);
@@ -188,11 +198,23 @@ sealed partial class App {
         Run("new desktop input",true,baseWindow,desktopInput,true,2,false,0,"");
         Run("unknown foreground",true,default,baseWindow,true,2,false,0,"");
         Run("unsafe desktop or integrity",true,baseWindow,baseWindow,false,2,false,0,"");
+        Run("immediate denial",true,baseWindow,baseWindow,true,2,false,1,"18,-18");
         Run("single attempt",true,baseWindow,baseWindow,true,2,false,1,"18,-18",true);
         Run("denied injection",true,baseWindow,baseWindow,true,0,false,0,"18,-18");
         Run("partial injection cleanup",true,baseWindow,baseWindow,true,1,false,0,"18,-18,-18");
         Run("foreground changed after tap",true,baseWindow,baseWindow,true,2,true,0,"18,-18");
-        Log("Voice-only Alt: ordinary success, changed foreground and input, unsafe/partial attempts, one retry passed (mock)");
+        foreach(bool interrupted in new[]{false,true}){
+            var guard=new VoiceAltFallback();
+            guard.Begin(baseWindow,false);
+            int taps=0,retries=0;
+            int Tap(int[] keys){taps++;return 2;}
+            guard.Poll(0,receiverWindow,()=>baseWindow,_=>false,Tap,()=>retries++);
+            if(!guard.Pending || taps!=0)throw new Exception("Held launch key");
+            guard.Poll(.05f,receiverWindow,()=>interrupted?desktopInput:baseWindow,_=>true,Tap,()=>retries++);
+            guard.Poll(.1f,receiverWindow,()=>baseWindow,_=>true,Tap,()=>retries++);
+            if(taps!=(interrupted?0:1) || retries!=taps)throw new Exception("Release or input cancellation");
+        }
+        Log("Focus Alt: immediate denial, 300ms grace, held key, cancellation, partial and one retry passed (mock)");
     }
     void VerifyStatelessVoice(){
         var previousEmit=sendState;
@@ -480,6 +502,25 @@ sealed partial class App {
         Directory.CreateDirectory(dir);
         try{
             var path=Path.Combine(dir,"options.json");
+            var fresh=Options.Load(path,out _);
+            if(!fresh.Vision || fresh.AutoTranslate || !fresh.TranslationReady() || fresh.Key!="" ||
+               fresh.VisionKey!="" || !fresh.ForVision().TranslationReady())throw new Exception("Free defaults");
+            fresh.AutoTranslate=true;
+            if(!Options.Decode(Options.Encode(fresh)).Upgrade().AutoTranslate ||
+               Options.PublicIndex(Options.IndexUrl+".invalid") || Options.PublicIndex(Options.IndexUrl+"?q=1"))
+                throw new Exception("Public endpoint scope");
+            fresh.Key=fresh.VisionKey="never-forward";
+            using(var fake=new HttpClient(new MockApi())){
+                foreach(var kind in new[]{"chat","ocr","image"}){
+                    if(CloudApi.Run(fresh,"test",null,CancellationToken.None,fake,kind=="ocr",
+                       kind=="image"?new byte[]{1,2}:null).GetAwaiter().GetResult()!="ok")
+                        throw new Exception("Public translation test "+kind);
+                }
+            }
+            File.WriteAllBytes(path,Options.Encode(new Options{Url="https://example.org/v1",Chat="custom",Key="mock"}));
+            var old=Options.Load(path,out _);
+            if(old.Url!="https://example.org/v1" || old.Chat!="custom" || old.Key!="mock" || old.Vision)
+                throw new Exception("Preserve saved translation settings");
             File.WriteAllText(path,"{broken");
             var defaults=Options.Load(path,out string warning);
             if(warning==null || defaults.OscPort!=9000 || defaults.Layout!=Options.RadialLayoutId ||
@@ -570,6 +611,7 @@ sealed partial class App {
                 throw new Exception("Independent voice window");
             receiver.Opacity=0;receiver.Show();
             if(!third)VerifyPanelScales((InputPanel)receiver);
+            var voiceHandle=receiverField.Handle;
             systemInput.Text="实时";systemInput.Text="实时听写";
             if(doc.Text!="实时听写")throw new Exception("Dictation preview");
             using(var preview=new System.Drawing.Bitmap(receiver.Width,receiver.Height)){
@@ -581,6 +623,8 @@ sealed partial class App {
             BeginVoice();StartSystemInput();awaitingFocus=true;
             FinishInput();
             if(awaitingFocus || dictating || systemInput!=null)throw new Exception("Cancel pending focus");
+            if(voiceHandle!=receiverField.Handle)
+                throw new Exception("Panel edit handle changed");
             if(previous.IsDisposed || receiver!=previous || doc.Count!=0)throw new Exception("Persistent voice popup cleanup");
         }
         VerifyVoicePress();VerifyQuickVoice();VerifyOutgoing();

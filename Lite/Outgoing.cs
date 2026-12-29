@@ -60,7 +60,7 @@ sealed partial class App {
         var o=ChatOptions(SessionTarget(options));
         string source=doc.Text;
         if(string.IsNullOrWhiteSpace(source)){Tip("尚未输入");return;}
-        if(string.IsNullOrWhiteSpace(o.Key)){Tip("请填写翻译 API Key");return;}
+        if(!o.TranslationReady()){Tip("请填写翻译 API Key");return;}
         doc.Dismiss();Change();repeat.Stop();
         outgoingPrompt="正在翻译为"+o.Target+"，完成后发送…";
         editAfterSend=false;

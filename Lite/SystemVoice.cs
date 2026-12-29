@@ -66,83 +66,89 @@ sealed partial class App {
         popup.LayoutPixels(dpi,popup.Location);
         int margin=(18*dpi+48)/96;
         popup.Location=new Point(area.Right-popup.Width-margin,area.Bottom-popup.Height-margin);
-        RenewReceiverField();
+        receiverField=AddPanelField();
+        receiver.ActiveControl=receiverField;
+        receiverField.TextChanged+=(s,e)=>{
+            if(s!=receiverField)return;
+            string value=receiverField.Text.Trim();
+            if(receiverField==systemInput && !awaitingFocus)UpdateVoice(value);
+            else if(autoReception && OneShotVoice)ReceiveAutoText(value);
+        };
     }
     bool CancelReceiverVoice(){
         if(systemInput==null && !oneShotPending && mic==null && !dictating)return false;
         StopFeatures();return true;
     }
-    void RenewReceiverField(){
-        using(PanelPixels.Enter())CreateReceiverField();
-    }
-    void CreateReceiverField(){
-        receiverField?.Dispose();
-        var field=receiverField=new TextBox{Multiline=true,BackColor=receiver.BackColor,ForeColor=receiver.BackColor,
+    // Voice keeps its original edit handle for the life of the desktop panel.
+    TextBox AddPanelField(){
+        var field=new TextBox{Multiline=true,BackColor=receiver.BackColor,ForeColor=receiver.BackColor,
             BorderStyle=BorderStyle.None,ShortcutsEnabled=true};
         field.SetBounds(1,receiver.ClientSize.Height-2,1,1);
-        receiver.Controls.Add(field);receiver.ActiveControl=field;
-        field.TextChanged+=(s,e)=>{
-            if(field!=receiverField)return;
-            string value=field.Text.Trim();
-            if(field==systemInput && !awaitingFocus)UpdateVoice(value);
-            else if(autoReception && OneShotVoice)ReceiveAutoText(value);
-        };
+        receiver.Controls.Add(field);
+        return field;
     }
     void DisposeReceiver(){
         var old=receiver;receiver=null;receiverField=null;
         old?.Dispose();
     }
-    bool ReceiverHasFocus()=>receiver!=null && !receiver.IsDisposed && receiverField!=null && !receiverField.IsDisposed &&
-        GetForegroundWindow()==receiver.Handle && receiverField.Focused;
+    bool ReceiverHasFocus()=>FieldHasFocus(receiver,receiverField);
     static bool WantsReceiverFocus(bool wasRequested,bool requested,bool dashboardReturned)
         =>requested && (!wasRequested || dashboardReturned);
     void RequestReceiver(){
+        VoiceAltFallback none=default;
+        RequestReceiver(ref none,false,false);
+    }
+    bool RequestReceiver(ref VoiceAltFallback alt,bool allowAlt,bool vr){
+        alt.End();
+        var original=testing?default:NativeVoiceFocus.Read();
         EnsureReceiver();
-        if(testing)return;
-        receiver.ActiveControl=receiverField;
-        // Passive Show() never activates the panel. Focus only on an explicit request.
+        if(testing){
+            // The offline panel stays hidden and cannot receive desktop focus.
+            receiver.ActiveControl=receiverField;
+            return false;
+        }
         if(!receiver.Visible)receiver.Show();
-        if(GetForegroundWindow()!=receiver.Handle)SetForegroundWindow(receiver.Handle);
-        if(GetForegroundWindow()==receiver.Handle)receiverField.Focus();
+        if(vr)allowAlt=allowAlt && VrAltAllowed(true,steam.ForegroundIsScene(original.Pid),false);
+        RequestForeground(receiver,receiverField,original,allowAlt,ref alt);
+        // A denied foreground request can use the fallback on this very frame.
+        PollReceiverFocus(ref alt,0);
+        return ReceiverHasFocus();
     }
     VoiceAltFallback vrFocusAlt;
     float vrFocusAt,receiverWakeAt;
-    bool wakeAltAllowed;
+    bool wakeAltAllowed,vrObserving;
     static bool VrAltAllowed(bool edge,bool scene,bool voicePending)=>edge && scene && !voicePending;
-    void CancelVrFocusAttempt(){receiverWakePending=false;vrFocusAlt.End();}
+    void CancelVrFocusAttempt(){vrObserving=receiverWakePending=false;vrFocusAlt.End();}
     void FocusReceiverForVr(bool wasRequested){
         if(steam==null || !steam.Requested){CancelVrFocusAttempt();return;}
         float now=Time;
         if(WantsReceiverFocus(wasRequested,steam.Requested,steam.DashboardReturned)){
-            receiverWakePending=true;receiverWakeAt=now;wakeAltAllowed=!configuring;
+            vrObserving=false;receiverWakePending=true;receiverWakeAt=now;wakeAltAllowed=!configuring;
             vrFocusAlt.End();
         }
         if(configuring || steam.Suspended){
             // Keep an ordinary short-lived wake request across modal teardown
             // or reacquiring poses, but never Alt-retry from that interruption.
-            wakeAltAllowed=false;vrFocusAlt.End();return;
+            vrObserving=wakeAltAllowed=false;vrFocusAlt.End();return;
         }
         if(awaitingFocus || Listening){CancelVrFocusAttempt();return;}
         if(receiverWakePending){
             receiverWakePending=false;
             if(now-receiverWakeAt<1.5f){
-                if(!testing && wakeAltAllowed){
-                    var original=NativeVoiceFocus.Read();
-                    if(VrAltAllowed(true,steam.ForegroundIsScene(original.Pid),false)){
-                        vrFocusAlt.Begin(original);vrFocusAt=now;
-                    }
-                }
-                RequestReceiver();
+                vrFocusAt=now;
+                vrObserving=!RequestReceiver(ref vrFocusAlt,wakeAltAllowed,true) && !testing;
+                if(!vrObserving && !testing && Options.PreviewBuild)Log("VR receiver focused ms="+(int)((Time-vrFocusAt)*1000));
             }
+            return;
         }
-        if(!vrFocusAlt.Pending)return;
-        if(testing || now-vrFocusAt>=1.5f || receiver==null || !receiver.IsHandleCreated){
-            vrFocusAlt.End();return;
+        // Keep observing asynchronous activation even after the one Alt was used.
+        if(!vrObserving)return;
+        if(now-vrFocusAt>=1.5f){CancelVrFocusAttempt();return;}
+        PollReceiverFocus(ref vrFocusAlt,now-vrFocusAt);
+        if(ReceiverHasFocus()){
+            if(Options.PreviewBuild)Log("VR receiver focused ms="+(int)((Time-vrFocusAt)*1000));
+            CancelVrFocusAttempt();
         }
-        // Identical conservative native guard as voice, but no voice state,
-        // prompt, or shortcut dispatch. Just the focus request after Alt.
-        vrFocusAlt.Poll(now-vrFocusAt,receiver.Handle,NativeVoiceFocus.Read,NativeVoiceFocus.Safe,
-            voiceDispatch,()=>SetForegroundWindow(receiver.Handle));
     }
     string voiceFeedback="";
     float voiceFeedbackUntil;
@@ -197,7 +203,7 @@ sealed partial class App {
     void StartOneShot(){
         if(scan!=null || Submenu || !KeyboardOpen || waiting || drawing || oneShotPending || Listening || dictating)return;
         if(!VoiceShortcut.Valid((Keys)options.VoiceKeyCode)){Tip("请先设置有效的第三方语音快捷键");return;}
-        ResetAutoVoice();EnsureReceiver();receiverField.Clear();
+        panelIme?.Pause();ResetAutoVoice();EnsureReceiver();receiverField.Clear();
         oneShotPending=true;
         BeginReceiverFocus();
     }
@@ -220,13 +226,11 @@ sealed partial class App {
         focusRequestedAt=Time;focusSince=-1;awaitingFocus=true;lostSince=-1;
         CancelVrFocusAttempt();
         ShowVoiceFeedback("正在准备",1.5f);
-        voiceAlt.End();
-        if(!testing && !options.Cloud)voiceAlt.Begin(NativeVoiceFocus.Read());
-        RequestReceiver();
+        RequestReceiver(ref voiceAlt,!options.Cloud,false);
     }
     void StartSystemInput(){
         if(options.ThirdParty && !VoiceShortcut.Valid((Keys)options.VoiceKeyCode)){Tip("请先设置有效的第三方语音快捷键");return;}
-        ResetAutoVoice();EnsureReceiver();receiverField.Clear();systemInput=receiverField;
+        panelIme?.Pause();ResetAutoVoice();EnsureReceiver();receiverField.Clear();systemInput=receiverField;
         finishingInput=false;lastInputText=Time;
         if(testing)return;
         BeginReceiverFocus();
@@ -250,9 +254,11 @@ sealed partial class App {
             if(hint)Tip("语音接收未获焦点：请从托盘菜单聚焦输入面板，再按语音键");
             return;
         }
-        TryVoiceAlt(now);
+        if(!options.Cloud && (oneShotPending || systemInput!=null))
+            PollReceiverFocus(ref voiceAlt,now-focusRequestedAt);
         if(!StableFocus(CanInject(shortcut),now,ref focusSince) || !CanInject(shortcut))return;
         voiceAlt.End();
+        if(Options.PreviewBuild && !testing)Log("Voice receiver stable ms="+(int)((now-focusRequestedAt)*1000));
         awaitingFocus=false;lastInputText=now;
         if(options.ThirdParty){
             if(oneShotPending){SendOneShot(shortcut);return;}
@@ -318,10 +324,9 @@ sealed partial class App {
         bool stopped=StopShortcut();
         systemInput=null;finishingInput=awaitingFocus=false;voiceAlt.End();
         string value=field.Text.Trim();
-        // Ending Win+H invalidates its target HWND without closing the desktop receiver
-        // or sending Win+H again (which could reopen voice typing).
+        // End Windows dictation by taking focus off its target, keeping its HWND alive.
         if(field!=receiverField)field.Dispose();
-        else if(!options.ThirdParty)RenewReceiverField();
+        else if(!options.ThirdParty && receiver.ActiveControl==field)receiver.ActiveControl=null;
         Activity("");
         if(!stopped){Tip("请在第三方输入法中停止听写");return;}
         if(accept && value.Length==0)Tip("未收到语音文字");

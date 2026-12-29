@@ -376,6 +376,7 @@ internal sealed partial class SteamInput : IDisposable {
             everBound=true;
         }
         bool down=Bound && action.bState;
+        ToggleHeld=down;
         bool toggleNow=edge.Step(Bound,down,now,action.bChanged,action.fUpdateTime);
         PollVoiceActions(now);
         if(QuickActive && toggleNow){VoiceEdit=true;toggleNow=false;}

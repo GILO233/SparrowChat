@@ -54,8 +54,8 @@ sealed partial class App {
                     var b=Setup(new Button(),title,x,width);b.Top=y;parent.Controls.Add(b);return b;
                 }
                 TextBox Field(Control parent,string title,string value,int x,int y,int width=268){
-                    Caption(parent,title,x,y,width,Muted);
-                    var b=new TextBox{Text=value,BackColor=Slate,ForeColor=Color.White,BorderStyle=BorderStyle.FixedSingle};
+                    var caption=Caption(parent,title,x,y,width,Muted);
+                    var b=new TextBox{Tag=caption,Text=value,BackColor=Slate,ForeColor=Color.White,BorderStyle=BorderStyle.FixedSingle};
                     b.SetBounds(x,y+32,width,28);parent.Controls.Add(b);return b;
                 }
                 ComboBox Pick(Control parent,string title,string[] items,int index,int x,int y,int width=268){
@@ -75,6 +75,19 @@ sealed partial class App {
                 ComboBox Presets(Control parent,string title,int y,int width,TextBox address,ComboBox name,TextBox secret,
                     params (string label,string endpoint,string model)[] entries){
                     var fetch=ButtonAt(parent,"获取模型列表",422,y,144);fetch.Height=28;
+                    bool Free()=>Array.Exists(entries,x=>x.endpoint==Options.IndexUrl) && Options.PublicIndex(address.Text);
+                    var freeNotice=Caption(parent,"",0,secret.Top-28,Math.Min(566,secret.Width),Teal);
+                    freeNotice.Height=54;
+                    void UpdateAccess(){
+                        bool free=Free();
+                        fetch.Text=free?"可用模型":"获取模型列表";
+                        ((Label)secret.Tag).Visible=secret.Visible=!free;
+                        freeNotice.Visible=free;
+                        freeNotice.Text=title.StartsWith("视觉")?"哔哩哔哩免费接口 · 无需密钥\n仅将框选图片和翻译偏好发送至哔哩哔哩。":
+                            "哔哩哔哩免费接口 · 无需密钥\n翻译时发送原文、翻译偏好和已启用的聊天上下文。";
+                    }
+                    address.TextChanged+=(s,e)=>UpdateAccess();
+                    UpdateAccess();
                     CancellationTokenSource pending=null;
                     void ResetList(){
                         pending?.Cancel();
@@ -87,6 +100,13 @@ sealed partial class App {
                     parent.VisibleChanged+=(s,e)=>{if(!parent.Visible)pending?.Cancel();};
                     fetch.Click+=async(s,e)=>{
                         if(pending!=null){pending.Cancel();return;}
+                        if(Free()){
+                            name.Items.Clear();
+                            if(!title.StartsWith("视觉"))name.Items.Add(Options.IndexChat);
+                            name.Items.AddRange(new[]{"Index-Translate-9B",Options.IndexVision,"Index-Translate-2B"});
+                            hint.Text="哔哩哔哩 · 常用公开模型，也可手动填写";
+                            name.Focus();name.DroppedDown=true;return;
+                        }
                         using(var request=CancellationTokenSource.CreateLinkedTokenSource(token.Token)){
                             pending=request;request.CancelAfter(15000);fetch.Text="取消获取";
                             try{
@@ -100,7 +120,7 @@ sealed partial class App {
                                 if(name.Enabled){name.Focus();name.DroppedDown=true;}
                             }catch(Exception ex){
                                 if(!f.IsDisposed && fetch.Visible)hint.Text=request.IsCancellationRequested?"获取已取消或超时":CloudApi.Describe(ex);
-                            }finally{pending=null;if(!f.IsDisposed)fetch.Text="获取模型列表";}
+                            }finally{pending=null;if(!f.IsDisposed)fetch.Text=Free()?"可用模型":"获取模型列表";}
                         }
                     };
                     int Match()=>Array.FindIndex(entries,x=>x.endpoint==address.Text.Trim().TrimEnd('/') && x.model==name.Text.Trim())+1;
@@ -180,20 +200,29 @@ sealed partial class App {
                 var modelHint=Caption(pages[0],"",0,279,566,Muted);
                 var download=ButtonAt(pages[0],"下载模型",324,277,126);
                 var import=ButtonAt(pages[0],"本地导入",458,277,108);
+                var testCurrent=ButtonAt(pages[0],"测试当前输入法",416,277,150);
+                testCurrent.Click+=(s,e)=>TestPanelIme(f);
                 CancellationTokenSource transfer=null;
                 void EngineView(){
                     if(transfer!=null)return;
                     bool full=enginePick.SelectedIndex==FullEngine;
                     bool installed=full && ModelStore.Location()!=null;
                     download.Visible=import.Visible=full && !installed;
-                    modelHint.Width=full && !installed?318:566;
+                    bool current=enginePick.SelectedIndex==CurrentEngine;
+                    testCurrent.Visible=current;
+                    modelHint.Width=current?409:full && !installed?318:566;
                     modelHint.Text=full?(installed?"完整语言模型已安装，保存后启用整句联想增强。":"增强整句联想，需下载约 366 MiB。"):
                         enginePick.SelectedIndex==LightEngine?"随程序提供，使用基础词库进行离线组句。":
+                        enginePick.SelectedIndex==CurrentEngine ?
+                        "当前："+PanelIme.Describe()+(currentEngine==LightEngine && options.ChineseEngine==CurrentEngine?
+                            "。已转离线拼音，保存可重试。":"。失焦或不兼容时转离线拼音。"):
                         currentEngine==LightEngine && options.ChineseEngine==WindowsEngine ?
                         "微软拼音不可用，当前使用离线拼音（轻量版）。保存可重试。":
                         "使用 Windows 拼音转换，不可用时自动切换到离线拼音（轻量版）。";
                 }
                 enginePick.SelectedIndexChanged+=(s,e)=>EngineView();
+                f.Activated+=(s,e)=>{if(enginePick.SelectedIndex==CurrentEngine)EngineView();};
+                f.InputLanguageChanged+=(s,e)=>{if(enginePick.SelectedIndex==CurrentEngine)EngineView();};
                 EngineView();
                 bool explicitlyEnabled=false;
                 void ShowClaim(){
@@ -234,6 +263,10 @@ sealed partial class App {
                     "在 SteamVR 仪表盘打开「雀语输入法」，点击「打开 SteamVR 按键绑定」，",
                     "为「显示或隐藏键盘」绑定按键。",
                     "首次连接 SteamVR 后，雀语会自动加入 SteamVR 启动项。");
+                Section("使用当前输入法",
+                    "先切到中文全拼，再到键盘页测试。雀语会在聚焦的输入框内模拟拼音按键并读取候选。",
+                    "面板失焦、输入法不提供候选或超时，会暂用离线拼音（轻量版）。",
+                    "收起再展开键盘可重试。第三方输入法的云候选和隐私设置由其自身管理。");
                 Section("快捷语音",
                     Options.PreviewBuild?"键盘收起时按右摇杆开始语音，再按一次发送。":"在 SteamVR 中绑定「快捷语音输入」，触发一次开始，再触发一次发送。",
                     "长按也只触发一次，松开不会发送。快捷语音期间不接管游戏按键。",
@@ -270,7 +303,7 @@ sealed partial class App {
                         "1. 复制下方网址，在浏览器登录或注册，按提示完成认证。",
                         "2. 在密钥管理页创建 API Key，复制并妥善保存，切勿分享。",
                         "3. 选对应平台的模型预设，粘贴密钥，测试成功后保存。",
-                        "智谱免费推荐：文字 GLM-4-Flash，拍照 GLM-4.6V-Flash。",
+                        "文字和拍照可选哔哩哔哩免费预设，无需申请密钥。",
                         "免费语音推荐：硅基流动 · SenseVoiceSmall。价格以平台为准。"})};
                 how.SetBounds(0,0,565,116);guide.Controls.Add(how);
                 void KeyLink(int row,string provider,string link){
@@ -307,10 +340,13 @@ sealed partial class App {
                 var imagePreset=Presets(aiPanel,"视觉模型预设",114,268,visionUrl,visionModel,visionKey,
                     ("智谱 · GLM-4.6V-Flash",Options.Zhipu,"glm-4.6v-flash"),
                     ("通义千问 · VL Plus",ali,"qwen3-vl-plus"),("DeepSeek · Flash",deep,"deepseek-flash"),
-                    ("OpenAI · GPT-4.1 mini",open,"gpt-4.1-mini"));
+                    ("OpenAI · GPT-4.1 mini",open,"gpt-4.1-mini"),
+                    ("哔哩哔哩 · 免费读图 35B",Options.IndexUrl,Options.IndexVision));
                 Caption(aiPanel,"仅上传框选区域的图片。",180,76,218,Muted);
                 var checkImage=ButtonAt(aiPanel,"测试读图翻译",0,337,145);
                 var imageStatus=Caption(aiPanel,"发送测试图片，可能产生 API 费用。",158,339,408,Muted);
+                void ImageHint()=>imageStatus.Text=Options.PublicIndex(visionUrl.Text)?"向哔哩哔哩发送测试图片。":"发送测试图片，可能产生 API 费用。";
+                visionUrl.TextChanged+=(s,e)=>ImageHint();ImageHint();
                 var source=Pick(localPanel,"默认识别语言",new[]{"正在读取…"},0,180,44,213);
                 source.DropDownWidth=300;
                 source.Enabled=false;
@@ -373,7 +409,8 @@ sealed partial class App {
                     ("智谱 · GLM-4-Flash",Options.Zhipu,"glm-4-flash"),("智谱 · GLM-4.7-Flash",Options.Zhipu,"glm-4.7-flash"),
                     ("通义千问 · Plus",ali,"qwen-plus"),("通义千问 · Turbo",ali,"qwen-turbo"),
                     ("DeepSeek · Flash",deep,"deepseek-flash"),("DeepSeek · Pro",deep,"deepseek-v4-pro"),
-                    ("OpenAI · GPT-4.1 mini",open,"gpt-4.1-mini"));
+                    ("OpenAI · GPT-4.1 mini",open,"gpt-4.1-mini"),
+                    ("哔哩哔哩 · 免费翻译 9B",Options.IndexUrl,Options.IndexChat));
                 var target=Pick(t,"轮盘第八格 · 自定义语言",CustomLanguages,0,0,225);
                 target.DropDownStyle=ComboBoxStyle.DropDown;target.Text=CustomLanguage(options.Target);
                 claimHint.SetToolTip(target,"选择或输入语言名称。第八格默认为德语，前七格固定。");
@@ -554,7 +591,7 @@ sealed partial class App {
                 };
                 checkImage.Click+=async(s,e)=>{
                     var o=Current();
-                    if(o.VisionKey=="" || o.VisionModel==""){imageStatus.Text="请填写模型名称和 API Key";return;}
+                    if(!o.ForVision().TranslationReady() || o.VisionModel==""){imageStatus.Text="请填写模型名称和 API Key";return;}
                     try{o.ForVision().Endpoint(false);}catch{imageStatus.Text="请检查 API 地址";return;}
                     checkImage.Enabled=false;imageStatus.Text="正在测试…";
                     try{
@@ -563,21 +600,24 @@ sealed partial class App {
                     }catch(Exception ex){if(!f.IsDisposed)imageStatus.Text=CloudApi.Describe(ex);}
                     finally{if(!f.IsDisposed)checkImage.Enabled=true;}
                 };
+                string TestHint()=>Options.PublicIndex(url.Text)?"向哔哩哔哩发送一句测试问候语。":"发送一句问候语，可能产生 API 费用。";
+                url.TextChanged+=(s,e)=>result.Text=TestHint();result.Text=TestHint();
                 void CheckTranslationKey(){
-                    if(!automatic.Checked || !string.IsNullOrWhiteSpace(key.Text))return;
+                    if(!automatic.Checked || Options.PublicIndex(url.Text) || !string.IsNullOrWhiteSpace(key.Text))return;
                     automatic.Checked=false;
                     result.Text="请先填写翻译 API Key";
                     if(automatic.Focused)key.Focus();
                 }
                 automatic.CheckedChanged+=(s,e)=>{
-                    result.Text=automatic.Checked?"发送时自动翻译，目标语言可在轮盘中选择。":"发送一句问候语，可能产生 API 费用。";
+                    result.Text=automatic.Checked?"发送时自动翻译，目标语言可在轮盘中选择。":TestHint();
                     CheckTranslationKey();
                 };
                 key.TextChanged+=(s,e)=>CheckTranslationKey();
+                url.TextChanged+=(s,e)=>CheckTranslationKey();
                 test.Click+=async(s,e)=>{
                     var o=Current();
                     o=o.ForTarget(SessionTarget(o));
-                    if(o.Key=="" || o.Chat==""){result.Text="请填写模型和密钥";return;}
+                    if(!o.TranslationReady() || o.Chat==""){result.Text="请填写模型和密钥";return;}
                     try{o.Endpoint(false);}catch{result.Text="请检查 HTTPS 地址";return;}
                     test.Enabled=false;result.Text="正在测试…";
                     try{
@@ -661,12 +701,12 @@ sealed partial class App {
                     if(Array.IndexOf(WheelLanguages,TargetName(target.Text))>=0){
                         Page(1);MessageBox.Show(f,"该语言已在轮盘中，请为第八格选择其他语言。");target.Focus();return;
                     }
-                    if(o.AutoTranslate && !o.HasTranslationKey()){Page(1);MessageBox.Show(f,"自动翻译需要填写翻译 API Key");return;}
-                    if(o.Key!=""){
+                    if(o.AutoTranslate && !o.TranslationReady()){Page(1);MessageBox.Show(f,"自动翻译需要填写翻译 API Key");return;}
+                    if(o.TranslationReady()){
                         try{o.Endpoint(false);}catch{Page(1);MessageBox.Show(f,"请检查翻译 HTTPS 地址");return;}
                         if(o.Chat==""){Page(1);MessageBox.Show(f,"请填写翻译模型");return;}
                     }
-                    if(o.Vision && o.VisionKey!=""){
+                    if(o.Vision && o.ForVision().TranslationReady()){
                         try{o.ForVision().Endpoint(false);}catch{Page(4);MessageBox.Show(f,"请检查拍照翻译 API 地址");return;}
                         if(o.VisionModel==""){Page(4);MessageBox.Show(f,"请填写视觉模型名称");return;}
                     }
@@ -680,7 +720,7 @@ sealed partial class App {
                         saved=false;
                     }
                     bool enableCapture=!o.ShareInput && (options.ShareInput || explicitlyEnabled || (!askedPriority && steam?.PriorityOff==true));
-                    if(o.ChineseEngine!=currentEngine || rime==null)SelectEngine(o.ChineseEngine);
+                    if(o.ChineseEngine!=currentEngine || !HasEngine)SelectEngine(o.ChineseEngine);
                     if(o.DisableChatHistory || o.Url!=options.Url || o.Key!=options.Key){
                         recentChat.Clear();translatedOriginal=null;
                     }
@@ -718,6 +758,12 @@ sealed partial class App {
                         }
                         enginePick.SelectedIndex=LightEngine;
                         if(Current().ChineseEngine!=LightEngine || download.Visible)throw new Exception("Light selection");
+                        enginePick.SelectedIndex=CurrentEngine;
+                        if(Current().ChineseEngine!=CurrentEngine || download.Visible || !testCurrent.Visible)throw new Exception("Current IME selection");
+                        using(var shot=new Bitmap(f.Width,f.Height)){
+                            f.DrawToBitmap(shot,new Rectangle(0,0,f.Width,f.Height));
+                            SnapshotImage(shot,"current-ime.png");
+                        }
                         enginePick.SelectedIndex=WindowsEngine;
                         if(Current().ChineseEngine!=WindowsEngine || import.Visible)throw new Exception("Windows selection");
                         for(int n=0;n<14;n++){
@@ -751,7 +797,9 @@ sealed partial class App {
                                 }
                                 foreach(string fixedLanguage in WheelLanguages)
                                     if(target.Items.Contains(fixedLanguage))throw new Exception("Duplicate wheel option");
-                                key.Text="  ";automatic.Checked=true;
+                                service.SelectedIndex=service.Items.Count-1;automatic.Checked=true;
+                                if(key.Visible || !automatic.Checked || !Current().TranslationReady())throw new Exception("Free preset");
+                                service.SelectedIndex=1;key.Text="  ";automatic.Checked=true;
                                 if(automatic.Checked || !result.Text.Contains("API Key"))throw new Exception("Key required");
                                 service.SelectedIndex=2;key.Text="test";automatic.Checked=true;
                                 if(!Current().AutoTranslate)throw new Exception("Key present");
@@ -765,6 +813,8 @@ sealed partial class App {
                                 result.Text="发送一句问候语，可能产生 API 费用。";
                             }
                             if(n==11){
+                                imagePreset.SelectedIndex=imagePreset.Items.Count-1;
+                                if(visionKey.Visible || !Current().ForVision().TranslationReady())throw new Exception("Free vision");
                                 imagePreset.SelectedIndex=1;
                                 if(Current().VisionUrl!=Options.Zhipu || Current().VisionModel!="glm-4.6v-flash")throw new Exception("Vision preset");
                             }

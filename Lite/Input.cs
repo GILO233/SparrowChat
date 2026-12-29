@@ -53,28 +53,38 @@ sealed partial class App {
         CancelWork();
         resetRows=true;
         var code=doc.RimeCode;
-        if(code!=null && rime==null){StartEngine(LightEngine);return;}
-        rime?.Submit(code,code==null?null:doc.RimeContext);
-        waiting=rime!=null && code!=null;
+        if(code!=null && !HasEngine){StartEngine(LightEngine);return;}
+        SubmitEngine(code);
         if(!waiting)spiral.Rebind(Basic,continuation);
         redraw=true;
     }
     void PollEngine(){
-        if(rime!=null){
-            string notice;
-            while((notice=rime.TakeNotice())!=null)Log("Engine "+notice);
-            var answer=rime.Take(out var context);
-            if(rime.Error!=null || waiting && answer!=null && !doc.ApplyRime(answer,context)){
-                Log("Engine failure "+currentEngine+": "+(rime.Error??"incomplete candidate set"));
+        if(HasEngine){
+            string notice,context=null;
+            while((notice=rime?.TakeNotice())!=null)Log("Engine "+notice);
+            if(!waiting && panelIme!=null){
+                panelIme.ReleaseIfInactive();
+                if(!Basic && !drawing && !Sending && scan==null && KeyboardOpen)
+                    panelIme.Browse(doc,spiral.Index);
+            }
+            var answer=panelIme!=null?(waiting?panelIme.Poll():null):rime.Take(out context);
+            string error=panelIme?.Error??rime?.Error;
+            if(error!=null || waiting && answer!=null && !doc.ApplyRime(answer,context,panelIme!=null)){
+                Log("Engine failure "+currentEngine+": "+(error??"incomplete candidate set"));
                 if(currentEngine!=LightEngine){
+                    string reason=panelIme==null?"":(error??"候选不完整")+"，";
                     StartEngine(LightEngine);
-                    Tip("已自动切换到离线拼音（轻量版）");
+                    Tip(reason+"已切换到离线拼音（轻量版）");
                 }else{
                     rime.Dispose();rime=null;
                     waiting=false;resetRows=true;redraw=true;spiral.Rebind(Basic,continuing);
                     Tip("离线拼音（轻量版）不可用，请在键盘设置中重试");
                 }
             }else if(waiting && answer!=null){
+                if(panelIme!=null){
+                    Log("Current IME "+panelIme.Route+" "+panelIme.Operation+" candidates="+answer.Length+" partial="+panelIme.Partial);
+                    if(panelIme.Partial)Tip("请选择前面的字词，再选择剩余拼音");
+                }
                 waiting=false;resetRows=true;spiral.Rebind(Basic,continuing);redraw=true;
             }
         }
@@ -119,6 +129,7 @@ sealed partial class App {
                 CommitDictation();
                 if(activity!=""){Tip("请先等待当前任务完成");return;}
                 if(doc.Count==0){Tip("尚未输入");return;}
+                if(waiting || doc.NeedsSelection){Tip("请先完成拼音选词");return;}
                 if(!osc){Tip("本地预览 · 未发送");return;}
                 if(options.AutoTranslate && !TranslatedRemainder){StartOutgoing();return;}
                 if(!SendPart(doc,out string notice)){Tip(notice);return;}
@@ -142,7 +153,10 @@ sealed partial class App {
             if(WheelPressPulse.Action(index)){wheelPress.Start(index,Time);wheelDirty=true;}
             if(index==VoiceSlot){VoicePress(source);return;}
             var k=tools[index];repeat.Start(HoldSource.Menu,k,Time);Command(k);
-        }else{doc.Choose(index);typing.Edit(Time);Change(true);}
+        }else{
+            panelIme?.Select(doc.Labels[index]);
+            doc.Choose(index);typing.Edit(Time);Change(true);
+        }
     }
     void Pointer(Vector2 p,Vector2 panelPoint,bool down,bool forcePanel=false){
         if(Submenu){

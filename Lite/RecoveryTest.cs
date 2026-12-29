@@ -44,7 +44,7 @@ static class RecoveryLog {
         signal?.Dispose();operation=null;count=failed=0;peak=0;nextStats=0;
         signal=new AutoResetEvent(false);Active=true;
         writer=new Thread(WriteLoop){IsBackground=true};writer.Start();
-        Write("startup 0.60.11 render=CPU submit=SetOverlayTexture pid="+System.Diagnostics.Process.GetCurrentProcess().Id);
+        Write("startup 0.60.12 render=CPU submit=SetOverlayTexture pid="+System.Diagnostics.Process.GetCurrentProcess().Id);
     }
     internal static void Stop(){if(!Active)return;Write("shutdown restart="+RestartGuard.Pending);Active=false;signal.Set();writer.Join(2000);}
     static long nextStats;static int count,failed;static double peak;
@@ -60,7 +60,9 @@ static class RecoveryLog {
         }
     }
     internal static void Existing(string text){
-        if(text.StartsWith("Toggle active=") || text.StartsWith("Keyboard ready") ||
+        if(text.StartsWith("Dashboard icon ") || text.StartsWith("Engine failure ") || text.StartsWith("Current IME ") ||
+           text.StartsWith("IME native selection=") || text.StartsWith("IME pages ") ||
+           text.StartsWith("Toggle active=") || text.StartsWith("Keyboard ready") ||
            text.StartsWith("Input handoff:") || text=="OpenVR connected" ||
            text=="Connecting to SteamVR" || text=="SteamVR connection delayed; desktop remains available")Write(text);
     }

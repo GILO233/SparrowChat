@@ -40,14 +40,17 @@ sealed partial class App {
     void Deck(PlanePaint g){
         if(drawing)return;
         float x=(deck.Left+deck.Right)*.5f,baseline=deck.Bottom-25;
-        Pill(g,x,baseline,300,34,17,Color.FromArgb(212,Deep));
+        Pill(g,x,baseline,400,34,17,Color.FromArgb(212,Deep));
         string name=language==0?LayoutNames[LayoutIndex(layout)]:language==1?"英文":"数字";
-        TextAt(g,name,x-91,baseline,116,18,Ice);
-        Pill(g,x-28,baseline,1.3f,16,.6f,Color.FromArgb(95,Ice));
-        TextAt(g,Engine,x+14,baseline,78,17,Ice);
-        Pill(g,x+57,baseline,1.3f,16,.6f,Color.FromArgb(95,Ice));
-        using(var bulb=new SolidBrush(osc?Mint:Muted))g.FillEllipse(bulb,x+79,baseline-4,8,8);
-        TextAt(g,osc?"OSC":"本地",x+117,baseline,55,17,Ice);
+        TextAt(g,name,x-141,baseline,116,18,Ice);
+        Pill(g,x-78,baseline,1.3f,16,.6f,Color.FromArgb(95,Ice));
+        var engine=Engine;
+        int separator=engine.IndexOf(" - ",StringComparison.Ordinal);
+        if(separator>=0)engine=engine.Substring(separator+3);
+        TextAt(g,engine,x+14,baseline,178,17,Ice);
+        Pill(g,x+107,baseline,1.3f,16,.6f,Color.FromArgb(95,Ice));
+        using(var bulb=new SolidBrush(osc?Mint:Muted))g.FillEllipse(bulb,x+129,baseline-4,8,8);
+        TextAt(g,osc?"OSC":"本地",x+167,baseline,55,17,Ice);
     }
     // Only retain outlines for the finite set of keyboard labels, never composed text.
     readonly Dictionary<string,GraphicsPath> glyphs=new Dictionary<string,GraphicsPath>();

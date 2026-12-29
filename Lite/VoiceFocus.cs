@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.InteropServices;
+using System.Windows.Forms;
 
 sealed partial class App {
     // No privilege changes: security and desktop information are read-only.
@@ -55,8 +56,11 @@ sealed partial class App {
             }finally{CloseHandle(token);}
         }
         static bool NoUserButtons(){
-            if(!FreeModifiers())return false;
-            for(int key=1;key<=6;key++)if(key!=3 && GetAsyncKeyState(key)<0)return false;
+            // A held desktop key could turn the Alt pulse into a shortcut.
+            for(int key=1;key<=254;key++){
+                if(key>=0xC3 && key<=0xDA)continue; // gamepad actions are tracked by SteamInput
+                if(GetAsyncKeyState(key)<0)return false;
+            }
             return true;
         }
         internal static bool Safe(ForegroundStamp window){
@@ -86,31 +90,59 @@ sealed partial class App {
         public bool Unchanged(ForegroundStamp other)=>Valid && other.Valid && SameWindow(other) && LastInput==other.LastInput;
     }
     struct VoiceAltFallback {
-        const float Grace=.35f;
+        const float Grace=.30f;
+        float delay;
         static readonly int[] Tap={18,-18},Release={-18};
         ForegroundStamp initial;
         bool allowed;
         public bool Pending=>allowed;
-        public void Begin(ForegroundStamp original){initial=original;allowed=original.Valid;}
+        public void Begin(ForegroundStamp original,bool accepted){
+            initial=original;allowed=original.Valid;delay=accepted?Grace:0;
+        }
         public void End(){allowed=false;}
         public void Poll(float elapsed,IntPtr receiverWindow,Func<ForegroundStamp> current,
                          Func<ForegroundStamp,bool> safe,Func<int[],int> send,Action request){
             if(!allowed)return;
             var before=current();
             if(before.Window==receiverWindow || !initial.Unchanged(before)){End();return;}
-            if(elapsed<Grace)return;
-            End(); // Never retry this action, including denied/partial injection.
-            if(!safe(before) || !initial.Unchanged(current()))return;
+            if(elapsed<delay || !safe(before))return; // Recheck held keys on the next frame.
+            End(); // Consume the attempt even on denied or partial injection.
+            if(!initial.Unchanged(current()))return;
             int sent=send(Tap);
             if(sent==1){send(Release);return;} // release only the Alt we just pressed
             if(sent==2 && initial.SameWindow(current()))request();
         }
     }
     VoiceAltFallback voiceAlt;
-    void TryVoiceAlt(float now){
-        if(!voiceAlt.Pending || !awaitingFocus || options.Cloud || (!oneShotPending && systemInput==null) ||
-           receiver==null || !receiver.IsHandleCreated || testing)return;
-        voiceAlt.Poll(now-focusRequestedAt,receiver.Handle,NativeVoiceFocus.Read,NativeVoiceFocus.Safe,
-            voiceDispatch,()=>SetForegroundWindow(receiver.Handle));
+    static bool FieldHasFocus(Form window,TextBox field)=>
+        window!=null && !window.IsDisposed && window.IsHandleCreated &&
+        GetForegroundWindow()==window.Handle && field!=null && field.Focused;
+
+    // Run on the owning STA. Neither the receiver nor the TSF edit changes HWND.
+    static bool FinishFocus(Form window,TextBox field,ref VoiceAltFallback alt){
+        if(GetForegroundWindow()!=window.Handle)return false;
+        alt.End();
+        if(!field.Focused)field.Focus();
+        return FieldHasFocus(window,field);
+    }
+    static void RequestForeground(Form window,TextBox field,ForegroundStamp original,
+                                  bool allowAlt,ref VoiceAltFallback alt){
+        alt.End();
+        if(FinishFocus(window,field,ref alt))return;
+        if(GetForegroundWindow()!=original.Window || original.Window==window.Handle)return;
+        bool accepted=SetForegroundWindow(window.Handle);
+        if(!FinishFocus(window,field,ref alt) && allowAlt)alt.Begin(original,accepted);
+        if(Options.PreviewBuild)Log("Focus "+window.GetType().Name+" accepted="+accepted+" focused="+FieldHasFocus(window,field));
+    }
+    bool LaunchHeld=>steam!=null && (steam.ToggleHeld || steam.VoiceHeld || Has(lastActions,PadMap.Voice));
+    void PollReceiverFocus(ref VoiceAltFallback alt,float elapsed){
+        if(testing || receiver==null || !receiver.IsHandleCreated || receiver.IsDisposed){alt.End();return;}
+        if(FinishFocus(receiver,receiverField,ref alt) || !alt.Pending)return;
+        alt.Poll(elapsed,receiver.Handle,NativeVoiceFocus.Read,
+            stamp=>!LaunchHeld && NativeVoiceFocus.Safe(stamp),voiceDispatch,()=>{
+                bool retry=SetForegroundWindow(receiver.Handle);
+                if(Options.PreviewBuild)Log("Focus receiver Alt retry="+retry+" elapsedMs="+(int)(elapsed*1000));
+            });
+        FinishFocus(receiver,receiverField,ref alt);
     }
 }

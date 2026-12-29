@@ -103,6 +103,7 @@ sealed partial class App {
         ClearCode();
         if(!KeyboardOpen || waiting || drawing){Tip("请先打开键盘并完成输入");return;}
         if(translate && options.AutoTranslate){OpenLanguages();return;}
+        if(translate && doc.NeedsSelection){Tip("请先完成拼音选词");return;}
         if(translate)CommitDictation();
         if(systemInput!=null){FinishInput();return;}
         if(mic!=null){
@@ -111,7 +112,7 @@ sealed partial class App {
         if(job!=null && dictating && !translate){Tip("正在完成听写");return;}
         if(job!=null){StopFeatures();Tip("已取消");return;}
         if(translate && string.IsNullOrWhiteSpace(doc.Text)){Tip("请先输入要翻译的文字");return;}
-        if((translate || options.Cloud && !options.GoogleSpeech) && string.IsNullOrWhiteSpace(translate?options.Key:options.VoiceKey)){
+        if(translate ? !options.TranslationReady() : options.Cloud && !options.GoogleSpeech && string.IsNullOrWhiteSpace(options.VoiceKey)){
             Tip(translate?"请填写翻译 API Key":"请填写语音 API Key");return;
         }
         if(translate){OpenLanguages();return;}

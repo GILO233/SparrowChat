@@ -123,11 +123,16 @@ public static partial class CloudApi {
         using(var req=new HttpRequestMessage(HttpMethod.Post,o.Endpoint(voice))){
             if(png!=null && req.RequestUri.Host=="open.bigmodel.cn" && string.Equals(o.Chat.Trim(),"glm-4-flash",StringComparison.OrdinalIgnoreCase))
                 throw new FeatureError("GLM-4-Flash 不支持读图，请选 GLM-4.6V-Flash");
-            var key=(voice?o.VoiceKey:o.Key).Trim();
-            if(key.StartsWith("Bearer ",StringComparison.OrdinalIgnoreCase))key=key.Substring(7).Trim();
-            if(key.Length==0)throw new FeatureError("请填写 API Key");
-            foreach(char c in key)if(c<=32 || c>=127)throw new FeatureError("密钥含空格或非英文字符");
-            req.Headers.Authorization=new AuthenticationHeaderValue("Bearer",key);
+            if(!voice && Options.PublicIndex(o.Url)){
+                // Only the exact public endpoint is keyless. Never forward a saved provider key.
+                req.Headers.UserAgent.ParseAdd("Index-Translate-Client/1.0");
+            }else{
+                var key=(voice?o.VoiceKey:o.Key).Trim();
+                if(key.StartsWith("Bearer ",StringComparison.OrdinalIgnoreCase))key=key.Substring(7).Trim();
+                if(key.Length==0)throw new FeatureError("请填写 API Key");
+                foreach(char c in key)if(c<=32 || c>=127)throw new FeatureError("密钥含空格或非英文字符");
+                req.Headers.Authorization=new AuthenticationHeaderValue("Bearer",key);
+            }
             req.Headers.ExpectContinue=false;
             req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
             if(voice){

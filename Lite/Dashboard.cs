@@ -10,7 +10,7 @@ sealed partial class App {
     const int DW=1200,DH=740;
     ulong dash,thumb;
     Surface dashSurface;
-    bool dashVisible,dashDirty,exitFromDash;
+    bool dashboardOpen,dashVisible,dashDirty,exitFromDash;
     static string TabIcon=>System.IO.Path.Combine(Data,"SteamVR","TabIcon.png");
     string notice="";
     int dashLayout,dashEngine;
@@ -31,6 +31,14 @@ sealed partial class App {
     void VerifyDashboard(){
         ResetDash();
         using(var icon=new Bitmap(TabIcon)){
+            using(var pixels=TabPixels()){
+                if(pixels.PixelFormat!=PixelFormat.Format32bppArgb)throw new Exception("Tab pixel format");
+                for(int y=0;y<256;y++)for(int x=0;x<256;x++){
+                    var c=icon.GetPixel(x,y);
+                    var copy=pixels.GetPixel(x,y);
+                    if(c.A!=copy.A || (c.A==255 && c.ToArgb()!=copy.ToArgb()))throw new Exception("Tab pixels");
+                }
+            }
             if(icon.Width!=256 || icon.Height!=256 || icon.GetPixel(128,128).A<128)
                 throw new Exception("Invalid SteamVR icon");
         }
@@ -38,7 +46,7 @@ sealed partial class App {
         using(var b=PaintDash()){
             SnapshotImage(b,"dashboard.png");
             int first=Options.PreviewBuild?0:1;
-            if(DashHit(920,DH-1-64)!=first-1 || dashButtons.Count!=15+2*first)throw new Exception("VR binding controls");
+            if(DashHit(920,DH-1-64)!=first-1 || dashButtons.Count!=16+2*first)throw new Exception("VR binding controls");
             int toggle=DashHit(370,DH-1-600);
             var saved=options;
             try{
@@ -73,6 +81,28 @@ sealed partial class App {
         Log("25 dashboard repaints on one D3D11 texture passed (offline)");
         Log("Static dashboard, binding entry, layout, controller map and reset passed");
     }
+    // PushDashboard swaps channels in place. Always give it a fresh ARGB copy.
+    static Bitmap TabPixels(){
+        var pixels=new Bitmap(256,256,PixelFormat.Format32bppArgb);
+        try{
+            using(var source=new Bitmap(TabIcon))
+            using(var g=Graphics.FromImage(pixels)){
+                g.CompositingMode=CompositingMode.SourceCopy;
+                g.DrawImageUnscaled(source,0,0);
+            }
+            return pixels;
+        }catch{pixels.Dispose();throw;}
+    }
+    void RefreshTabIcon(){
+        try{
+            using(var pixels=TabPixels())PushDashboard(thumb,pixels);
+            Log("Dashboard icon RGBA 256x256 submitted");
+        }catch(Exception ex){
+            Log("Dashboard icon RGBA failed "+ex.GetType().Name+" "+ex.Message);
+            try{Log("Dashboard icon file fallback "+OpenVR.Overlay.SetOverlayFromFile(thumb,TabIcon));}
+            catch(Exception fallback){Log("Dashboard icon file failed "+fallback.GetType().Name);}
+        }
+    }
     void StartDashboard(){
         try{
             var api=OpenVR.Overlay;
@@ -83,15 +113,8 @@ sealed partial class App {
             DashCheck(api.SetOverlayInputMethod(dash,VROverlayInputMethod.Mouse));
             var scale=new HmdVector2_t{v0=DW,v1=DH};
             DashCheck(api.SetOverlayMouseScale(dash,ref scale));
-            var iconResult=api.SetOverlayFromFile(thumb,TabIcon);
-            Log("Dashboard PNG: "+iconResult);
-            if(iconResult!=0){
-                using(var fallback=new Bitmap(256,256)){
-                    using(var g=Graphics.FromImage(fallback))
-                    using(var icon=BrandIcon(64))g.DrawIcon(icon,new Rectangle(0,0,256,256));
-                    PushDashboard(thumb,fallback);
-                }
-            }
+            dashboardOpen=api.IsDashboardVisible();
+            RefreshTabIcon();
             ResetDash();
             using(var initial=PaintDash())PushDashboard(dash,initial);
             Log("SteamVR settings tab registered");
@@ -103,12 +126,12 @@ sealed partial class App {
             if(thumb!=0)OpenVR.Overlay.DestroyOverlay(thumb);
         }catch(Exception ex){Log("Dashboard cleanup "+ex.Message);}
         dashSurface?.DetachDashboard();dashSurface=null;
-        dash=thumb=0;dashVisible=false;dashMap=null;dashButtons.Clear();
+        dash=thumb=0;dashboardOpen=dashVisible=false;dashMap=null;dashButtons.Clear();
     }
     bool dashAutomatic;
     void ToggleDashTranslation(){
         if(configuring){notice="请先关闭电脑上的设置窗口";return;}
-        if(!dashAutomatic && !options.HasTranslationKey()){
+        if(!dashAutomatic && !options.TranslationReady()){
             notice="请先在电脑端的翻译设置中填写 API Key";return;
         }
         dashAutomatic=!dashAutomatic;
@@ -124,7 +147,10 @@ sealed partial class App {
         if(dash==0)return;
         try{
             var api=OpenVR.Overlay;
-            bool shown=api.IsDashboardVisible() && api.IsActiveDashboardOverlay(dash);
+            bool open=api.IsDashboardVisible();
+            if(open && !dashboardOpen)RefreshTabIcon();
+            dashboardOpen=open;
+            bool shown=open && api.IsActiveDashboardOverlay(dash);
             if(shown!=dashVisible){
                 dashVisible=shown;
                 if(shown)ResetDash();
@@ -167,7 +193,7 @@ sealed partial class App {
     }
     void SaveDash(){
         if(configuring){notice="请先关闭电脑上的设置窗口";return;}
-        if(dashAutomatic && !options.HasTranslationKey()){notice="请先在电脑端的翻译设置中填写 API Key";return;}
+        if(dashAutomatic && !options.TranslationReady()){notice="请先在电脑端的翻译设置中填写 API Key";return;}
         if(!PadMap.Valid(dashMap)){notice="请保留返回按键";return;}
         var next=options.ForTarget(options.Target);
         next.Buttons=(int[])dashMap.Clone();next.Layout=dashLayout;
@@ -176,7 +202,7 @@ sealed partial class App {
         }
         next.ChineseEngine=dashEngine;next.AutoTranslate=dashAutomatic;
         try{next.Save();}catch{notice="无法保存，请检查电脑端";return;}
-        if(next.ChineseEngine!=options.ChineseEngine)SelectEngine(next.ChineseEngine);
+        if(next.ChineseEngine!=options.ChineseEngine || next.ChineseEngine==CurrentEngine && currentEngine==LightEngine)SelectEngine(next.ChineseEngine);
         options=next;SetLayout(next.Layout);ResetDash();notice="已保存";
     }
     Bitmap PaintDash(Bitmap target=null){
@@ -186,10 +212,10 @@ sealed partial class App {
             g.SmoothingMode=SmoothingMode.AntiAlias;
             g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
             g.Clear(Ink);
-            void Button(int x,int y,int w,int h,string text,Action run,bool on=false){
+            void Button(int x,int y,int w,int h,string text,Action run,bool on=false,int size=26){
                 dashButtons.Add(Tuple.Create(new Rectangle(x,y,w,h),run));
                 Pill(g,x+w/2,y+h/2,w,h,14,on?Mint:Slate);
-                TextAt(g,text,x+w/2,y+h/2,w-20,26,on?Deep:Ice);
+                TextAt(g,text,x+w/2,y+h/2,w-20,size,on?Deep:Ice);
             }
             TextAt(g,"雀语输入法",152,61,250,37,Ice);
             TextAt(g,Options.PreviewBuild?"测试版":"SparrowChat",381,63,208,25,Muted);
@@ -204,9 +230,9 @@ sealed partial class App {
             TextAt(g,"输入引擎",132,239,172,29,Ice);
             for(int i=0;i<EngineNames.Length;i++){
                 int engine=i;
-                Button(224+i*312,209,302,59,EngineNames[i],()=>dashEngine=engine,dashEngine==engine);
+                Button(224+i*234,209,224,59,EngineNames[i],()=>dashEngine=engine,dashEngine==engine,20);
             }
-            TextAt(g,dashEngine==FullEngine?"增强整句联想，语言模型可在电脑端下载":dashEngine==LightEngine?"内置基础词库，无需下载":"使用 Windows 微软拼音，不可用时自动切换到离线拼音（轻量版）",685,294,922,21,Muted);
+            TextAt(g,dashEngine==CurrentEngine?"使用桌面输入面板，未获焦点或不兼容时自动切换到离线拼音（轻量版）":dashEngine==FullEngine?"增强整句联想，语言模型可在电脑端下载":dashEngine==LightEngine?"内置基础词库，无需下载":"使用 Windows 微软拼音，不可用时自动切换到离线拼音（轻量版）",685,294,922,21,Muted);
             Pill(g,600,321,1100,2,1,Slate);
             TextAt(g,"手柄按键",132,351,172,29,Ice);
             for(int i=0;i<dashMap.Length;i++){
