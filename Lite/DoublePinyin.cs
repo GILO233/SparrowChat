@@ -46,7 +46,7 @@ sealed partial class App {
     string firstCode="";
     void DoubleClickKey(string key){
         CancelWork();typing.Edit(Time);tipUntil=0;
-        if(firstCode=="")firstCode=key;
+        if(firstCode==""){firstCode=key;PrepareImeFocus();}
         else{
             string syllable=DoublePinyin.Decode(firstCode,key);
             if(syllable==null){Tip("无效组合  "+firstCode+key);return;}
@@ -54,5 +54,5 @@ sealed partial class App {
         }
         panelDirty=true;
     }
-    void ClearCode(){CloseRadial();if(firstCode=="")return;firstCode="";tipUntil=0;panelDirty=true;}
+    void ClearCode(){CloseRadial();if(firstCode=="")return;panelIme?.CancelPreparation();firstCode="";tipUntil=0;panelDirty=true;}
 }

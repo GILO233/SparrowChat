@@ -40,6 +40,9 @@ foreach($dirName in $targets){
     $default="$engine/build/default.yaml"
     [IO.File]::WriteAllText($default,[IO.File]::ReadAllText($default).Replace('schema: vrwx','schema: vrwl'),[Text.UTF8Encoding]::new($false))
     $yaml=[IO.File]::ReadAllText("$engine/build/vrwx.schema.yaml")
+    # Let Rime suggest words for initial-only radial gestures in both schemas.
+    $yaml=$yaml.Replace('enable_completion: false','enable_completion: true')
+    [IO.File]::WriteAllText("$engine/build/vrwx.schema.yaml",$yaml,[Text.UTF8Encoding]::new($false))
     $light=($yaml -replace '(?ms)^grammar:\r?\n.*?(?=^\S)','').Replace('schema_id: vrwx','schema_id: vrwl')
     if(!$light.Contains('schema_id: vrwl') -or $light.Contains('grammar:')){throw 'Unexpected Rime schema'}
     [IO.File]::WriteAllText("$engine/build/vrwl.schema.yaml",$light,[Text.UTF8Encoding]::new($false))

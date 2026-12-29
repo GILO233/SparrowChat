@@ -271,7 +271,7 @@ sealed partial class App {
         paintedPreviewTop=PreviewTop(rows.Count)+PreviewExtra-2;
         using(var g=panel.VisualPaint()){
             g.TranslateTransform(0,PreviewExtra);
-            string prompt=choosingPhrases?"常用语  ·  "+PhrasePreview(spiral.Index,24):Submenu?(options.AutoTranslate?"发送语言  ·  ":"翻译  ·  ")+targets[spiral.Index]:doc.Spelling+(radial!=null && !radial.Complete?"  "+radial.Prefix+" _":drawing?"  "+slip.Preview:firstCode!=""?"  "+DoublePinyin.Initial(firstCode)+" _":"");
+            string prompt=choosingPhrases?"常用语  ·  "+PhrasePreview(spiral.Index,24):Submenu?(options.AutoTranslate?"发送语言  ·  ":"翻译  ·  ")+targets[spiral.Index]:doc.Spelling+(RadialPrefix?" _":drawing?"  "+slip.Preview:firstCode!=""?"  "+DoublePinyin.Initial(firstCode)+" _":"");
             string statusText=Sending?outgoingPrompt:Quick?QuickPrompt:releaseHint?"请松开按键并让摇杆回中":voiceFeedback!=""?voiceFeedback:activity!=""?activity:Time<tipUntil?tip:prompt;
             if(!string.IsNullOrEmpty(statusText)){
                 using(var family=new FontFamily("Microsoft YaHei UI"))

@@ -52,10 +52,39 @@ sealed partial class App {
             PaintRadial();SnapshotImage(rightWheel.Image,"stick-"+radial.Prefix+"-"+key+".png");
             RightGesture(Vector2.Zero);
         }
+        StartEngine(CurrentEngine);
+        Tap("h");
+        if(!waiting || doc.RimeCode!="h" || panelIme==null)throw new Exception("Missing first-letter IME request");
+        var focusDeadline=Time+3;
+        while(panelIme.Error==null && Time<focusDeadline)System.Threading.Thread.Sleep(10);
+        // The offline TSF host is deliberately hidden. Reaching its focus guard
+        // proves the initial alone starts activation without sending desktop keys.
+        if(panelIme.Error!="输入面板未获焦点")throw new Exception("First-letter focus guard");
+        Log("Radial initial reached TSF focus guard");
+        Command("删");
+        StartEngine(LightEngine);
         Tap("x");
         var first=radial;
         RightGesture(-Vector2.UnitX);RightGesture(Vector2.Zero);
-        if(first!=radial || doc.Count!=0)throw new Exception("Empty sector");
+        if(first!=radial || doc.Count!=1 || doc.RimeCode!="x" || !waiting)throw new Exception("Empty sector");
+        void Candidates(string code){
+            if(doc.RimeCode!=code || !waiting)throw new Exception("Missing radial request "+code);
+            var deadline=Time+5;
+            while(waiting && Time<deadline){System.Threading.Thread.Sleep(10);PollEngine();}
+            if(waiting || Basic || currentEngine!=LightEngine || doc.Count!=1)throw new Exception("No live candidates "+code);
+        }
+        Candidates("x");
+        Tap("h");Candidates("h");
+        Select("a");Candidates("ha");
+        Select("hao");Candidates("hao");
+        Command("删");Candidates("ha");
+        Command("删");Candidates("h");
+        if(!BackAction() || doc.Count!=0 || waiting)throw new Exception("Cancel initial");
+        Tap("n");Candidates("n");
+        Choose(0);
+        if(radial!=null || doc.Count!=1 || doc.RimeCode!=null || doc.Text=="…")throw new Exception("Commit initial");
+        doc.Clear();Change();
+        Log("Radial prefix candidates, replacement, backspace, cancel and selection passed");
         Tap("sh");RenderRadial();
         Select("u");RenderRadial();
         if(radialStart<0 || !rightPrevious.Allocated)throw new Exception("Missing transition");
@@ -66,7 +95,7 @@ sealed partial class App {
         Command("删");
         if(radial?.Prefix!="ha" || doc.RimeCode!="shu'shui'ha")throw new Exception("Undo hao "+doc.RimeCode);
         Command("删");
-        if(radial?.Prefix!="h" || doc.RimeCode!="shu'shui")throw new Exception("Undo ha");
+        if(radial?.Prefix!="h" || doc.RimeCode!="shu'shui'h")throw new Exception("Undo ha");
         Command("删");
         if(radial!=null || doc.RimeCode!="shu'shui")throw new Exception("Undo h");
         foreach(string root in new[]{"j","q","x"}){

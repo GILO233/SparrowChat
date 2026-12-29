@@ -258,44 +258,52 @@ sealed partial class App {
         rightGesture.Cancel();rightArrow.Observe(0,0);
         if(rightIndex>=0){rightIndex=-1;radialDirty=true;}
     }
+    bool RadialPrefix=>radial!=null && !radial.Complete;
     void BeginRadial(int i){
-        CloseRadial();CancelWork();tipUntil=0;
-        ShowRadial(RadialPage.For(labels[i]));
+        bool replace=RadialPrefix;
+        CloseRadial(true);CancelWork();tipUntil=0;
+        ShowRadial(RadialPage.For(labels[i]),replace);
     }
-    void ShowRadial(RadialPage page){
-        if(page.Complete)EnterRadial(page.Prefix,page.Anchor);
+    void ShowRadial(RadialPage page,bool replace=false){
+        // Every confirmed step owns one provisional cell, including a bare initial.
+        replace|=radial!=null;
         swapRight=radialVisible && rightWheel.Allocated;
         radial=page;rightArrow=default;rightIndex=-1;
         rightGesture=default;
         if(steam!=null && (!steam.Right.Valid || steam.Right.Stick.LengthSquared()>=.09f))rightGesture.Cancel();
         radialDirty=panelDirty=true;
+        EnterRadial(page.Prefix,page.Anchor,replace);
     }
     bool UndoRadial(){
-        bool erase=radial==null || radial.Complete;
         RadialPage parent;
         if(radial!=null)parent=radial.Parent;
         else{
             if(doc.RadialAnchor==null)return false;
             parent=RadialPage.For(doc.RadialAnchor).Before(doc.Spelling.Substring(doc.Spelling.LastIndexOf(' ')+1));
         }
-        CloseRadial();
-        if(erase)doc.Delete();
+        CloseRadial(true);
+        doc.Delete();
         if(parent!=null)ShowRadial(parent);
-        if(erase && parent?.Complete!=true){
+        else{
             if(doc.Count==0)Sync(false);else typing.Edit(Time);
             Change();
         }
         return true;
     }
-    void EnterRadial(string word,string anchor){
-        if(radial!=null && radial.Complete && doc.Cursor>0 && doc.Pending(doc.Cursor-1))
-            doc.Delete();
+    void EnterRadial(string word,string anchor,bool replace){
+        if(replace && doc.RadialAnchor!=null)doc.Delete();
         doc.Type(word.Replace('ü','v').ToUpperInvariant(),anchor);typing.Edit(Time);Change();
     }
-    void CloseRadial(){
+    void CloseRadial(bool keepPrefix=false){
         if(radial==null)return;
+        bool discard=!keepPrefix && RadialPrefix && doc.RadialAnchor!=null;
         radial=null;rightIndex=-1;rightGesture=default;rightArrow=default;
         radialDirty=swapRight=false;panelDirty=true;
+        if(discard){
+            doc.Delete();
+            if(doc.Count==0)Sync(false);
+            Change();
+        }
     }
     void ResetRadial(){
         CloseRadial();rightReveal=default;radialVisible=false;rightFade=0;
@@ -312,8 +320,10 @@ sealed partial class App {
             if(rightIndex<0)return;
             var next=radial.Next[rightIndex];
             if(next!=null){ShowRadial(next);return;}
-            EnterRadial(radial.Words[rightIndex],radial.Anchor);
-            CloseRadial();
+            var word=radial.Words[rightIndex];
+            var anchor=radial.Anchor;
+            CloseRadial(true);
+            EnterRadial(word,anchor,true);
         }
     }
     static void DirectionArc(PlanePaint g,double angle,float inner){

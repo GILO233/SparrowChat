@@ -17,6 +17,7 @@ public sealed class RimeSession : IDisposable {
     public volatile int WorkerId;
     public volatile bool MeasureQueries;
     string pending,context,contextAnswer;
+    bool pendingPrefix;
     string[] answer;
     int revision;
     volatile bool stopping;
@@ -43,11 +44,11 @@ public sealed class RimeSession : IDisposable {
     public string TakeNotice(){
         lock(gate)return notices.Count==0?null:notices.Dequeue();
     }
-    public void Submit(string code,string prior=null){
+    public void Submit(string code,string prior=null,bool prefix=false){
         lock(gate){
             revision++;
             answer=null;
-            pending=code;
+            pending=code;pendingPrefix=prefix;
             context=prior;
             contextAnswer=null;
             Monitor.Pulse(gate);
@@ -87,11 +88,11 @@ public sealed class RimeSession : IDisposable {
                 try{
                     if(process==null)StartEngine();
                     int id;
-                    string code,prior;
+                    string code,prior;bool prefix;
                     lock(gate){
                         if(!stopping && pending==null)Monitor.Wait(gate,500);
                         if(stopping)return;
-                        code=pending;
+                        code=pending;prefix=pendingPrefix;
                         prior=context;
                         id=revision;
                     }
@@ -101,9 +102,10 @@ public sealed class RimeSession : IDisposable {
                         continue;
                     }
                     int queries=0;
-                    string[] results=Resolve(code,s=>{queries++;return Query(s);},
+                    // A prefix can legitimately yield no words. Do not restart the worker.
+                    string[] results=prefix ? Query(code) : Resolve(code,s=>{queries++;return Query(s);},
                         ()=>stopping || id!=Volatile.Read(ref revision));
-                    if(results==null)continue;
+                    if(results==null || id!=Volatile.Read(ref revision))continue;
                     if(windows && code.IndexOf('\'')>0){
                         var key=code.Substring(0,code.IndexOf('\''));
                         if(firstKey!=key){

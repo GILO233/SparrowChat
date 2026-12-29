@@ -60,20 +60,21 @@ sealed partial class App {
     static PointF Polar(double angle,float r)=>new PointF(260+r*(float)Math.Sin(angle),260-r*(float)Math.Cos(angle));
     // Use a single spiral for both edges of adjacent turns. Offset the radial cuts in
     // pixels, not degrees, so their inner and outer ends have the same separation.
-    static PointF Edge(double angle,float radius,float pitch,float t,int slots){
-        float r=radius+pitch*t;
+    static PointF Edge(double angle,float r,float t){
         double trim=Math.Asin(SectorGap*.5/r);
-        return Polar(angle+t*(2*Math.PI/slots-trim*2),r);
+        return Polar(angle+t*(Math.PI/4-trim*2),r);
     }
-    static GraphicsPath Slice(double angle,float radius,bool spiral,int slots=8){
+    static GraphicsPath Slice(double angle,float radius,bool spiral,double? candidateOffset){
         const int steps=14;
         float pitch=spiral?TurnPitch/8:0;
         float half=spiral?(TurnPitch-SectorGap)*.5f:39;
         var points=new PointF[(steps+1)*2];
         for(int i=0;i<=steps;i++){
             float t=i/(float)steps-.5f;
-            points[i]=Edge(angle,radius+half,pitch,t,slots);
-            points[points.Length-1-i]=Edge(angle,radius-half,pitch,t,slots);
+            // Sample both edges on the same curve so neighbouring turns stay parallel.
+            float center=candidateOffset.HasValue?CandidateRadius(candidateOffset.Value+t):radius+pitch*t;
+            points[i]=Edge(angle,center+half,t);
+            points[points.Length-1-i]=Edge(angle,center-half,t);
         }
         var shape=new GraphicsPath();shape.AddPolygon(points);return shape;
     }
@@ -104,24 +105,36 @@ sealed partial class App {
         }
         g.Restore(state);
     }
+    // A periodic correction preserves R(d+8)-R(d)=62 without resetting at a turn.
+    // Near the pointer the slope is 3 px/sector, easing to 12.5 opposite it.
+    static float CandidateRadius(double d){
+        const double radians=Math.PI/4;
+        return (float)(151+TurnPitch*d/8-(TurnPitch/8-3)*Math.Sin(d*radians)/radians);
+    }
+    // Keep one step for backtracking and a full turn ahead. Don't refill from
+    // the already traversed side as the end of the list approaches.
+    static (int start,int end) CandidateRange(int index,int count)=>
+        (Math.Max(0,index-1),Math.Min(count,index+9));
     void PaintWheel(){
         bool multi=Count>8;
+        bool candidates=multi && !Basic;
+        var range=CandidateRange(spiral.Index,Count);
+        float Radius(int n)=>!multi?160:candidates?CandidateRadius(n-spiral.Travel):151+(float)(n-spiral.Travel)*TurnPitch/8;
         bool ActiveTool(int index)=>Basic && !Submenu && (index==VoiceSlot && Listening || index==2 && HasTranslation);
         lastWheelTravel=spiral.Travel;
         using(var g=wheel.VisualPaint()){
             tools[KeyboardSlot]=language==0?"英文":language==1?"数字":"中文";
-            int start=multi?spiral.Offset:0;
-            int end=multi?Math.Min(Count,(int)Math.Floor(spiral.Travel+9.5)+1):Count;
+            int start=candidates?range.start:multi?spiral.Offset:0;
+            int end=candidates?range.end:multi?Math.Min(Count,(int)Math.Floor(spiral.Travel+9.5)+1):Count;
             using(var baseFill=new SolidBrush(Color.FromArgb(212,142,171,192)))
             using(var activeMic=new SolidBrush(Color.FromArgb(255,199,190)))
             using(var highlight=new SolidBrush(Mint)){
                 if(!multi)g.FillEllipse(baseFill,60,60,400,400);
                 for(int n=start;n<end;n++){
                     var angle=(spiral.Origin+n)*Math.PI/4;
-                    float offset=(float)(n-spiral.Travel);
-                    float r=multi?151+offset*TurnPitch/8:160;
+                    float r=Radius(n);
                     bool selected=n==spiral.Index;
-                    using(var path=Slice(angle,r,multi)){
+                    using(var path=Slice(angle,r,multi,candidates?n-spiral.Travel:(double?)null)){
                         float press=Basic && !Submenu?wheelPress.At(n,Time):0;
                         if(press>0){
                             using(var pressed=new SolidBrush(WheelPressPulse.PressColor(press)))
@@ -132,7 +145,7 @@ sealed partial class App {
             }
             for(int n=start;n<end;n++){
                 var angle=(spiral.Origin+n)*Math.PI/4;
-                float radius=multi?151+(float)(n-spiral.Travel)*TurnPitch/8:160;
+                float radius=Radius(n);
                 var pos=Polar(angle,radius);
                 bool selected=n==spiral.Index;
                 var text=WheelText(n);

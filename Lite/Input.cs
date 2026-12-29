@@ -69,7 +69,11 @@ sealed partial class App {
             }
             var answer=panelIme!=null?(waiting?panelIme.Poll():null):rime.Take(out context);
             string error=panelIme?.Error??rime?.Error;
-            if(error!=null || waiting && answer!=null && !doc.ApplyRime(answer,context,panelIme!=null)){
+            bool missing=waiting && answer!=null && !doc.ApplyRime(answer,context,panelIme!=null);
+            if(error==null && missing && RadialPrefix){
+                // An IME may require more letters. Keep the active engine and right wheel.
+                waiting=false;resetRows=redraw=true;spiral.Rebind(Basic,continuing);
+            }else if(error!=null || missing){
                 Log("Engine failure "+currentEngine+": "+(error??"incomplete candidate set"));
                 if(currentEngine!=LightEngine){
                     string reason=panelIme==null?"":(error??"候选不完整")+"，";
@@ -92,6 +96,7 @@ sealed partial class App {
         if(tipUntil>0 && Time>=tipUntil){tipUntil=0;panelDirty=true;}
     }
     void ResetStroke(){
+        if(drawing)panelIme?.CancelPreparation();
         drawing=false;heldKey=-1;slip.Reset();hover=-1;undecided=-2;
         Arrange();panelDirty=true;
     }
@@ -147,7 +152,7 @@ sealed partial class App {
         if(waiting || drawing || index<0 || index>=Count)return;
         if(choosingPhrases){UsePhrase(index);return;}
         if(choosingLanguage){TranslateTo(index);return;}
-        if(!Basic)ClearCode();
+        if(!Basic){CloseRadial(true);ClearCode();}
         if(Basic){
             if(index==VoiceSlot)CloseRadial();
             if(WheelPressPulse.Action(index)){wheelPress.Start(index,Time);wheelDirty=true;}
@@ -190,7 +195,7 @@ sealed partial class App {
                     else if(RadialLayout)BeginRadial(i);
                     else if(DoubleLayout)DoubleClickKey(labels[i]);
                     else Command(labels[i]);
-                }else if(slip.Move(i)){CancelWork();typing.Edit(Time);drawing=true;Arrange();panelDirty=true;}
+                }else if(slip.Move(i)){CancelWork();PrepareImeFocus();typing.Edit(Time);drawing=true;Arrange();panelDirty=true;}
             }
         }else if(drawing){
             if(slip.Move(i)){typing.Edit(Time);Arrange();panelDirty=true;}

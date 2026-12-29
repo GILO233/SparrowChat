@@ -81,7 +81,7 @@ sealed partial class App {
         readonly SemaphoreSlim wake=new SemaphoreSlim(0,1);
         readonly App app;
         readonly bool probe;
-        bool started,hasRequest;
+        bool started,hasRequest,pendingPrefix;
         volatile bool closed;
         volatile int version;
         string code,selected,pendingChoice;
@@ -97,18 +97,44 @@ sealed partial class App {
         void Signal(){
             if(wake.CurrentCount==0)wake.Release();
         }
-        public void Submit(string text){
+        sealed class FocusPlan {
+            internal readonly ForegroundStamp Original;
+            internal volatile bool Cancelled,Started;
+            internal FocusPlan(ForegroundStamp original){Original=original;}
+        }
+        FocusPlan preparing,submitted;
+        void StartWorker(){
+            if(started)return;
+            started=true;
+            var thread=new Thread(Run){IsBackground=true,Name="SparrowChat TSF"};
+            thread.SetApartmentState(ApartmentState.STA);thread.Start();
+        }
+        // Focus only. Keep the current composition, results and waiting state intact.
+        public void PrepareFocus(){
+            lock(gate){
+                if(closed || preparing!=null)return;
+                preparing=new FocusPlan(app.testing?default:NativeVoiceFocus.Read());
+                StartWorker();Signal();
+            }
+        }
+        public void CancelPreparation(){
+            lock(gate){
+                if(preparing!=null)preparing.Cancelled=true;
+                preparing=null;
+            }
+        }
+        internal bool PreparationStarted {get{lock(gate)return preparing?.Started==true;}}
+        public void Submit(string text,bool incomplete=false){
             lock(gate){
                 if(closed)return;
                 version++;answer=null;extra.Clear();Error=null;Partial=false;
-                cursor=null;ahead=int.MaxValue;code=text;selected=pendingChoice;pendingChoice=null;
-                if(!started){
-                    if(text==null)return;
-
-                    started=true;
-                    var thread=new Thread(Run){IsBackground=true,Name="SparrowChat TSF"};
-                    thread.SetApartmentState(ApartmentState.STA);thread.Start();
-                }
+                cursor=null;ahead=int.MaxValue;code=text;pendingPrefix=incomplete;selected=pendingChoice;pendingChoice=null;
+                if(submitted!=null)submitted.Cancelled=true;
+                if(text==null && preparing!=null)preparing.Cancelled=true;
+                submitted=text==null?null:preparing;
+                preparing=null;
+                if(!started && text==null)return;
+                StartWorker();
                 hasRequest=true;Signal();
             }
         }
@@ -165,14 +191,23 @@ sealed partial class App {
                 while(!closed){
                     await wake.WaitAsync();
                     if(closed)break;
-                    string text,choice;bool change;int id;
+                    string text,choice;bool change,incomplete;int id;FocusPlan plan;
                     lock(gate){
                         id=version;change=hasRequest;hasRequest=false;
-                        text=code;choice=selected;selected=null;
+                        text=code;incomplete=pendingPrefix;choice=selected;selected=null;
+                        plan=change?submitted:preparing;
+                        if(change && preparing!=null)Signal();
                     }
                     try{
-                        if(change)await ProcessCode(id,text,choice);
-                        else if(previous!=null && Focused)await Track(id);
+                        if(plan!=null && !plan.Started && !plan.Cancelled){
+                            int next=change?id:id+1;
+                            // Cancelled strokes need not advance version. A new press gets its own attempt.
+                            altAttempt=-1;
+                            plan.Started=true;
+                            await AcquireFocus(next,plan);
+                        }
+                        if(change && id==version)await ProcessCode(id,text,choice,incomplete);
+                        else if(!change && plan==null && previous!=null && Focused)await Track(id);
                     }catch(Exception e){
                         Log("Current IME request "+e.GetType().Name);
                         try{await CloseComposition();}catch{Drop();}
@@ -217,38 +252,43 @@ sealed partial class App {
             finally{Drop();}
         }
         int altAttempt=-1;
-        async Task Begin(int id){
-            if(!host.Visible)throw new ImeFailure("输入面板未获焦点");
+        async Task AcquireFocus(int id,FocusPlan plan){
+            bool Live()=>!closed && (plan!=null ? !plan.Cancelled : id==version);
+            if(!host.Visible || !Live())return;
             if(!Focused){
-                var original=NativeVoiceFocus.Read();
-                if(closed || id!=version)return;
+                var original=plan!=null?plan.Original:NativeVoiceFocus.Read();
+                if(!Live())return;
                 var alt=new VoiceAltFallback();
                 var start=Time;
                 RequestForeground(host,edit,original,!app.testing && altAttempt!=id,ref alt);
-                while(!closed && id==version && Time-start<.625f && !FinishFocus(host,edit,ref alt)){
+                while(Live() && Time-start<.625f && !FinishFocus(host,edit,ref alt)){
                     if(alt.Pending){
                         alt.Poll(Time-start,host.Handle,NativeVoiceFocus.Read,
                             stamp=>!app.LaunchHeld && NativeVoiceFocus.Safe(stamp),
                             keys=>{
                                 // Always allow the release after a partially delivered Alt.
                                 if(keys.Length==2){
-                                    if(closed || id!=version)return 0;
+                                    if(!Live())return 0;
                                     altAttempt=id;
                                 }
                                 return VoiceKeySender.Send(keys);
                             },()=>{
-                                if(!closed && id==version){
+                                if(Live()){
                                     bool retry=SetForegroundWindow(host.Handle);
                                     Log("Current IME Alt retry="+retry+" elapsedMs="+(int)((Time-start)*1000));
                                 }
                             });
                     }
-                    if(!FinishFocus(host,edit,ref alt))await Task.Delay(15);
+                    if(Live() && !FinishFocus(host,edit,ref alt))await Task.Delay(15);
                 }
                 // WinForms can report local focus before foreground activation finishes.
                 if(Focused)serviceReadyAt=Time+.100f;
-                if(id==version)Log("Current IME focused="+Focused+" alt="+(altAttempt==id)+" elapsedMs="+(int)((Time-start)*1000));
+                if(Live())Log("Current IME early="+(plan!=null)+" focused="+Focused+" alt="+(altAttempt==id)+" elapsedMs="+(int)((Time-start)*1000));
             }
+        }
+        async Task Begin(int id){
+            // A completed gesture inherits its first press, including the one Alt budget.
+            if(submitted==null)await AcquireFocus(id,null);
             while(!closed && id==version && Focused && Time<serviceReadyAt){
                 await Task.Delay(Math.Max(1,(int)Math.Ceiling((serviceReadyAt-Time)*1000)));
             }
@@ -262,7 +302,7 @@ sealed partial class App {
             edit.Clear();
             await Task.Delay(25);
         }
-        async Task ProcessCode(int id,string text,string choice){
+        async Task ProcessCode(int id,string text,string choice,bool incomplete){
             string target=text==null?null:Spelling(text);
             bool continued=false;
             if(choice!=null && previous!=null && Ready() && Matches(previous)){
@@ -334,6 +374,12 @@ sealed partial class App {
                     await Task.Delay(16);
                 }
                 if(id!=version)return;
+                if(first==null && incomplete){
+                    // No matching candidates for a bare initial is not a TSF failure.
+                    if(Matches(target))previous=target;
+                    lock(gate)if(id==version)answer=Array.Empty<string>();
+                    return;
+                }
                 if(first==null)continue;
                 previous=target;
                 AddPage(first);
@@ -421,6 +467,12 @@ sealed partial class App {
     }
 
     PanelIme panelIme;
+    void PrepareImeFocus(){
+        if(panelIme==null)return;
+        CancelVrFocusAttempt();
+        if(autoReception || oneShotPending)ResetAutoVoice();
+        panelIme.PrepareFocus();
+    }
     bool HasEngine=>rime!=null || panelIme!=null;
     void ReleaseEngine(){
         panelIme?.Dispose();panelIme=null;
@@ -436,9 +488,9 @@ sealed partial class App {
                 ResetAutoVoice();
                 ClearVoiceFeedback();
             }
-            panelIme.Submit(code);
+            panelIme.Submit(code,RadialPrefix);
         }
-        else rime?.Submit(code,code==null?null:doc.RimeContext);
+        else rime?.Submit(code,code==null?null:doc.RimeContext,RadialPrefix);
         waiting=HasEngine && code!=null;
     }
 }

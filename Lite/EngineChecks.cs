@@ -148,6 +148,31 @@ sealed partial class App {
         if(panelIme==null || rime!=null)throw new Exception("IME retry");
         SleepEngine();
         if(HasEngine || waiting)throw new Exception("IME shutdown");
+        doc.Clear();
+        foreach(int mode in new[]{2,0,3}){
+            SetLayout(mode);StartEngine(CurrentEngine);
+            int n=Array.IndexOf(labels,"n");
+            if(n<0)throw new Exception("Missing initial "+mode);
+            var point=xy[n];
+            Pointer(point,Surface.Miss,true);
+            timer.Restart();
+            while(!panelIme.PreparationStarted && timer.ElapsedMilliseconds<2000)Thread.Sleep(5);
+            if(!panelIme.PreparationStarted || waiting || doc.Count!=0 || doc.RimeCode!=null || panelIme.Error!=null)
+                throw new Exception("First press focus without composing "+mode);
+            Pointer(Surface.Miss,Surface.Miss,false);
+            ClearCode();
+            if(panelIme.PreparationStarted || waiting)throw new Exception("Cancelled early focus "+mode);
+            if(mode==3){
+                DoubleClickKey("n");DoubleClickKey("i");
+                timer.Restart();
+                while(panelIme.Error==null && timer.ElapsedMilliseconds<2000)Thread.Sleep(5);
+                if(!waiting || doc.RimeCode!="ni" || panelIme.Error!="输入面板未获焦点")
+                    throw new Exception("Fast double pinyin handoff");
+                doc.Clear();Change();
+            }
+            SleepEngine();
+        }
+        Log("Early focus without composing: Kuaizi, hive slide and double pinyin passed");
         Log("Current IME validation, isolation, focus failure, replay and retry passed");
         return 0;
     }

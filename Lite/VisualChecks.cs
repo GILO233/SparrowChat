@@ -171,6 +171,7 @@ sealed partial class App {
         Highlight(-1,false);Render();board.Upload(true);
         for(int j=0;j<Count*2;j++){
             spiral.Scroll(.5,Count);PaintWheel();
+            if(j==13 || j==14 || j==15 || j==31)SnapshotImage(wheel.Image,"candidate-spiral-"+j+".png");
             int end=wheel.Image.Width-1;
             for(int k=0;k<=end;k++){
                 if(wheel.Image.GetPixel(0,k).A+wheel.Image.GetPixel(end,k).A+
@@ -179,6 +180,29 @@ sealed partial class App {
             }
         }
         spiral.Scroll(-Count,Count);PaintWheel();
+        for(int count=9;count<=160;count++){
+            for(int i=0;i<count;i++){
+                var range=CandidateRange(i,count);
+                if(i-range.start!=Math.Min(i,1) || range.end-i-1!=Math.Min(8,count-i-1) ||
+                   range.end-range.start>10)
+                    throw new Exception("Candidate range");
+                if(i>0){
+                    var previous=CandidateRange(i-1,count);
+                    if(range.start-previous.start>1 || range.end-previous.end>1)
+                        throw new Exception("Spiral page jump");
+                }
+            }
+        }
+        for(int step=-600;step<=900;step++){
+            double d=step/100.0;
+            float r=CandidateRadius(d),delta=CandidateRadius(d+.01)-r;
+            if(r<96 || r>226 || delta<=0 || delta>.126f ||
+               Math.Abs(CandidateRadius(d+8)-r-62)>.001)
+                throw new Exception("Discontinuous candidate spiral");
+        }
+        if(CandidateRadius(.5)-CandidateRadius(-.5)>3.2)
+            throw new Exception("Selected candidate moving too fast");
+        Log("Continuous spiral: 9-160 candidates, one previous, current and up to eight ahead passed");
         Log("Spiral edge clearance passed for "+Count+" candidates");
         Log("Fixed texture zoom and visible keyboard checks passed");
     }
